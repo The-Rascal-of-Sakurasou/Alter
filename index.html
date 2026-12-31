@@ -397,6 +397,30 @@
 
     // 短い自己紹介・断定文は、小型モデルに長い背景説明を捏造させず自然な相づちで返す。
     // 質問・依頼・検索指示が含まれる文は対象外とし、通常の生成AIへ渡す。
+    // しりとりのような遊びは質問応答と分け、会話履歴を見てターンを進める。
+    function getWordGameReply(text, chat) {
+      const value = String(text || '').trim();
+      const history = (chat?.messages || []).filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+      const lastAssistant = history.length >= 2 ? history[history.length - 2]?.content || '' : '';
+      const active = /しりとり|次は「|次は「|「.+」から始まる言葉/u.test(lastAssistant) || /^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)/u.test(value);
+      if (!active) return null;
+      if (/^(やめ|終了|おわり|終わり|ストップ)/u.test(value)) return 'しりとりを終了します。';
+      if (/^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)$/u.test(value)) return 'しりとりですね。私から始めます。\nりんご。次は「ご」です。';
+      const previous = lastAssistant.match(/次は「(.)」/u)?.[1];
+      if (previous && value) {
+        const first = [...value][0];
+        if (first !== previous) return '「' + previous + '」から始まる言葉でお願いします。';
+        const last = [...value].at(-1);
+        if (last === 'ん') return '「ん」で終わりました。私の勝ちです。もう一度やりますか？';
+        const replies = { あ:'あさがお', い:'いちご', う:'うさぎ', え:'えんぴつ', お:'おにぎり', か:'かさ', き:'きつね', く:'くるま', け:'けむし', こ:'こあら', さ:'さくら', し:'しんぶん', す:'すいか', せ:'せみ', そ:'そら', た:'たぬき', ち:'ちず', つ:'つばめ', て:'てがみ', と:'とけい', な:'なす', に:'にわとり', ぬ:'ぬりえ', ね:'ねこ', の:'のり', は:'はな', ひ:'ひこうき', ふ:'ふね', へ:'へび', ほ:'ほたる', ま:'まくら', み:'みかん', む:'むし', め:'めだか', も:'もも', や:'やま', ゆ:'ゆき', よ:'よる', ら:'らっぱ', り:'りす', る:'るすばん', れ:'れもん', ろ:'ろうそく', わ:'わに' };
+        const answer = replies[last] || (last + 'あさ');
+        const next = [...answer].at(-1);
+        if (next === 'ん') return '「' + answer + '」。次は「' + next + '」です。';
+        return answer + '。次は「' + next + '」です。';
+      }
+      return null;
+    }
+
     function getSimpleConversationalReply(text) {
       const value = String(text || '').trim();
       if (!value || value.length > 48) return null;
@@ -758,6 +782,15 @@
         saveChats();
 
         // 単純な自己紹介・短い会話文はモデルの知識生成に回さず、誤った由来や作品設定の捏造を防ぐ。
+        const gameReply = getWordGameReply(value, chat);
+        if (gameReply) {
+          answer.content = gameReply;
+          answer.sources = [];
+          renderMessages();
+          setStatus('会話ゲーム');
+          return;
+        }
+
         const simpleReply = getSimpleConversationalReply(value);
         if (simpleReply) {
           answer.content = simpleReply;
