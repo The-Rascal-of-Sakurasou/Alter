@@ -53,7 +53,7 @@ async function makePage() {
       "    return { async *[Symbol.asyncIterator]() { for (const part of [body.slice(0, 18), body.slice(18)]) yield { choices: [{ delta: { content: part } }] }; } };",
       "  }}}};",
       "}"
-    ].join('\\n')
+    ].join('\n')
   }));
   await page.route('https://api.tavily.com/**', route => route.fulfill({
     status: 200,
