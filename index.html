@@ -495,12 +495,15 @@
 
     function getPriorMessages(chat, currentText) {
       const gameActive = chat?.game?.type === 'akinator';
-      if (!gameActive && !isClearFollowUp(currentText) && !isContextualConfirmation(currentText, chat)) return [];
+      // 通常会話でも直近のやり取りを少量だけ渡し、2ターン目以降も文脈を維持する。
+      // 小型モデルのコンテキスト超過を避けるため、通常会話は直近2メッセージ・各160文字に制限。
+      const limit = gameActive ? 8 : 2;
+      const chars = gameActive ? 420 : 160;
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
-        .slice(gameActive ? -12 : -2)
-        .map(item => ({ role: item.role, content: item.content.slice(0, 700) }));
+        .slice(-limit)
+        .map(item => ({ role: item.role, content: item.content.slice(0, chars) }));
     }
 
     function containsPrivateDetails(text) {
@@ -658,7 +661,7 @@
           '毎回、見出し・箇条書き・結論・根拠の定型構成にしないでください。情報を整理した方が読みやすい場合や、ユーザーが求めた場合だけ構造化してください.',
           '不自然に丁寧すぎる表現、過剰な称賛、決まり文句、不要な前置き、同じ内容の言い直しを避けてください。',
           '簡単な質問には簡潔に答え、複雑な依頼には必要な範囲で詳しく答えてください。長さは質問の難しさとユーザーの希望に合わせてください。',
-          '回答対象は今回の最新ユーザー入力です。過去の話題は、今回の入力が明確に参照・継続している場合に限って使ってください。',
+          '回答対象は今回の最新ユーザー入力です。直近の会話履歴は、指示語・省略・会話の流れを理解するために参照してください。ただし、独立した新しい質問には過去の話題を無理に持ち込まず、今回の入力を優先してください。',
           '今回の入力だけで意味が通る場合は、過去の会話を持ち込まず、今回の内容だけに答えてください。',
           '単語の一致だけで話題のつながりを判断しないでください。指示語の対象が不明で、回答が大きく変わる場合だけ、一つ質問してください。',
           'ユーザーの入力を勝手に別のテーマへ広げたり、根拠のない意図・背景・設定を付け足したりしないでください。',
