@@ -102,7 +102,7 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
   await page.getByRole('button', { name: '回答をコピー' }).click();
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /テスト回答/);
 
-  await page.getByRole('button', { name: /新しいチャット/ }).click();
+  await page.locator('#newChat').click();
   assert.equal(await page.locator('#messages').isHidden(), true);
   assert.equal(await page.locator('#history button').count(), 2);
   await page.locator('#history button').nth(1).click();
@@ -122,7 +122,7 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
 
   // Enter送信を3回行い、送信ロックが解除されることを確認。
   for (let i = 0; i < 3; i++) {
-    await page.getByRole('button', { name: /新しいチャット/ }).click();
+    await page.locator('#newChat').click();
     await prompt.fill('Enter送信テスト ' + (i + 1));
     await prompt.press('Enter');
     await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
