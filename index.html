@@ -421,7 +421,7 @@
           return 'しりとりですね。私から始めます。\nりんご。次は「ご」です。';
         }
         const word = value.replace(/[。！!？?\s　]/gu, '');
-        const kana = word.normalize('NFKC').replace(/[ぁぃぅぇぉっゃゅょゎ]/gu, c => ({'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ'}[c] || c));
+        const kana = word.normalize('NFKC').replace(/[ァ-ヶ]/gu, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[ぁぃぅぇぉっゃゅょゎ]/gu, c => ({'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ'}[c] || c));
         if (!word || !/^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(kana)) return 'ひらがな・カタカナで言葉を入力してください。';
         const chars = [...kana];
         const first = chars[0];
