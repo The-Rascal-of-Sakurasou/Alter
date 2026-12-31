@@ -132,14 +132,14 @@
         <form class="composer" id="chatForm">
           <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
           <div class="composer-actions">
-            <span class="composer-note">AIモデル未読み込み</span>
+            <span class="composer-note">初回のみAIモデルを読み込みます</span>
             <button class="send" id="send" type="submit" aria-label="送信" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </form>
       </div>
-      <div class="footnote">必要に応じてWeb検索を行います。検索時は質問の検索語がTavilyに送信されます。個人情報や秘密は入力しないでください。</div>
+      <div class="footnote">軽量化のため会話履歴を制限し、必要な場合のみWeb検索します。</div>
     </main>
   </div>
   <script>
@@ -150,17 +150,23 @@
     const history = document.getElementById('history');
     const sidebar = document.getElementById('sidebar');
     const STORAGE_KEY = 'alter-chat-history-v1';
+    const MAX_SAVED_CHATS = 20;
+    const MAX_MESSAGES_PER_CHAT = 40;
     let chats = loadChats();
     let activeId = chats[0]?.id ?? null;
 
     function loadChats() {
       try {
         const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-        return Array.isArray(value) ? value.filter(chat => chat && typeof chat.id === 'string' && Array.isArray(chat.messages)) : [];
+        return Array.isArray(value) ? value.filter(chat => chat && typeof chat.id === 'string' && Array.isArray(chat.messages)).slice(0, MAX_SAVED_CHATS) : [];
       } catch { return []; }
     }
     function saveChats() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(chats)); }
+      try {
+        chats = chats.slice(0, MAX_SAVED_CHATS);
+        chats.forEach(chat => { chat.messages = (chat.messages || []).slice(-MAX_MESSAGES_PER_CHAT); });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+      }
       catch { setStatus('このブラウザーでは履歴を保存できません'); }
     }
     function activeChat() { return chats.find(chat => chat.id === activeId) || null; }
@@ -197,8 +203,8 @@
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
-        .slice(-8)
-        .map(item => ({ role: item.role, content: item.content }));
+        .slice(-4)
+        .map(item => ({ role: item.role, content: item.content.slice(0, 1200) }));
     }
 
     function containsPrivateDetails(text) {
@@ -208,40 +214,15 @@
         /(パスワード|認証コード|APIキー|秘密鍵|クレジットカード番号|口座番号|私の住所|自宅住所|電話番号)/i.test(text);
     }
 
-    async function decideSearchQuery(engine, chat, currentText) {
-      if (containsPrivateDetails(currentText)) return '';
-      const routerMessages = [
-        {
-          role: 'system',
-          content: [
-            'あなたは検索要否を判断するルーターです。回答そのものは書かないでください。',
-            'ユーザーの意図と会話文脈を読み、外部のWeb情報が必要な場合だけ検索クエリを1つ作ってください。',
-            '最新情報、現在の状況、具体的な事実、人物・企業・製品・制度・研究・ニュースの確認、明示的な検索依頼は検索対象です。',
-            '創作、翻訳、文章修正、一般的な概念説明、単純な計算、雑談、個人的な相談は原則検索不要です。',
-            '個人情報や秘密を検索クエリに含めないでください。',
-            '検索する場合は検索語だけを1行で返してください。検索不要なら NO_SEARCH だけを返してください。',
-            '説明、引用符、箇条書き、Markdownは付けないでください。'
-          ].join('\n')
-        },
-        ...getPriorMessages(chat),
-        { role: 'user', content: currentText }
-      ];
-      const result = await engine.chat.completions.create({
-        messages: routerMessages,
-        temperature: 0.1,
-        top_p: 0.8,
-        max_tokens: 80,
-        stream: false,
-        extra_body: { enable_thinking: false }
-      });
-      let query = result.choices?.[0]?.message?.content || '';
-      query = query.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-      query = query.replace(/^検索クエリ[:：]\s*/i, '').replace(/^["'「『]|["'」』]$/g, '').trim();
-      if (!query || /^NO_SEARCH\b/i.test(query)) {
-        const explicitSearch = /(検索して|調べて|最新|現在|今日|昨日|今週|今年|ニュース|価格|株価|為替|天気|公式情報|出典を|根拠を)/i.test(currentText);
-        return explicitSearch ? currentText : '';
-      }
-      return query.split('\n')[0].slice(0, 240);
+    // ルーティングは軽量な条件判定に限定し、生成AIを二度呼び出さない。
+    function getSearchQuery(text) {
+      if (containsPrivateDetails(text)) return '';
+      const value = text.trim();
+      const explicit = /(検索して|調べて|情報を集めて|出典を示して|根拠を確認して|裏付けて)/i.test(value);
+      const freshness = /(最新|現在|今|今日|昨日|今週|今月|今年|直近|速報|ニュース|株価|価格|為替|天気|開催日|発売日|アップデート|バージョン|ランキング)/i.test(value);
+      const factCheck = /(公式サイト|公式発表|公式情報|制度|法律|規約|仕様|料金|提供状況|サービス終了|対応機種|発売|発表された|誰が|いつから|いつまで)/i.test(value);
+      if (!explicit && !freshness && !factCheck) return '';
+      return value.replace(/^(検索して|調べて)[:：\s]*/i, '').slice(0, 220);
     }
 
     async function tavilyRequest(endpoint, body) {
@@ -266,35 +247,18 @@
         query,
         search_depth: 'basic',
         topic: 'general',
-        max_results: 5,
+        max_results: 4,
         include_answer: false,
         include_raw_content: false
       });
       const found = Array.isArray(searchData.results) ? searchData.results : [];
       if (!found.length) return { query, results: [], sources: [] };
 
-      let extracted = [];
-      const urls = found.slice(0, 3).map(item => item.url).filter(Boolean);
-      if (urls.length) {
-        try {
-          const extractData = await tavilyRequest('extract', {
-            urls,
-            query,
-            chunks_per_source: 2,
-            extract_depth: 'basic',
-            format: 'markdown'
-          });
-          extracted = Array.isArray(extractData.results) ? extractData.results : [];
-        } catch (error) {
-          console.warn('Tavily extract skipped:', error);
-        }
-      }
-
-      const extractedByUrl = new Map(extracted.map(item => [item.url, item.raw_content || '']));
-      const results = found.slice(0, 5).map(item => ({
+      // まず検索スニペットだけを使い、追加のExtract通信と待ち時間を省く。
+      const results = found.slice(0, 4).map(item => ({
         title: item.title || item.url,
         url: item.url,
-        content: (extractedByUrl.get(item.url) || item.content || '').slice(0, 2600),
+        content: (item.content || '').slice(0, 1500),
         score: item.score
       })).filter(item => item.url && item.content);
       return {
@@ -445,29 +409,31 @@
       saveChats();
 
       try {
-        setStatus('AIモデルを準備しています…');
-        const engine = await getAIEngine();
-
+        const searchQuery = getSearchQuery(value);
         let searchData = null;
         let searchError = '';
-        setStatus('質問の意図と検索の必要性を判断しています…');
-        const searchQuery = await decideSearchQuery(engine, chat, value);
-        if (searchQuery) {
-          setStatus('Web検索中：' + searchQuery.slice(0, 42));
-          try {
-            searchData = await searchWeb(searchQuery);
-            if (!searchData.results.length) searchError = '検索結果が見つかりませんでした。';
-          } catch (error) {
-            searchError = error?.message || String(error);
-          }
+        setStatus(searchQuery ? 'AI準備・Web検索中…' : 'AIモデルを準備しています…');
+
+        // モデル初期化とWeb検索を並行し、待ち時間を重ねる。
+        const enginePromise = getAIEngine();
+        const searchPromise = searchQuery
+          ? searchWeb(searchQuery).catch(error => {
+              searchError = error?.message || String(error);
+              return null;
+            })
+          : Promise.resolve(null);
+        const [engine, foundData] = await Promise.all([enginePromise, searchPromise]);
+        searchData = foundData;
+        if (searchQuery && !searchData?.results?.length && !searchError) {
+          searchError = '検索結果が見つかりませんでした。';
         }
 
         setStatus(searchData?.results?.length ? '検索資料を確認して回答を生成しています…' : '回答を生成しています…');
         const stream = await engine.chat.completions.create({
           messages: buildConversationMessages(chat, value, searchData, searchError),
-          temperature: 0.35,
-          top_p: 0.85,
-          max_tokens: 800,
+          temperature: 0.25,
+          top_p: 0.8,
+          max_tokens: 480,
           stream: true,
           extra_body: { enable_thinking: false }
         });
