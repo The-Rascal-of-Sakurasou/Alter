@@ -174,7 +174,7 @@
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
 
     // WebLLM: 会話の意味理解と文章生成を行う実際の生成AIモデル
-    const MODEL_ID = 'Qwen3.5-2B-q4f16_1-MLC';
+    const MODEL_ID = 'Qwen3.5-0.8B-q4f16_1-MLC';
     let aiEnginePromise = null;
 
     async function getAIEngine() {
@@ -203,8 +203,8 @@
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
-        .slice(-4)
-        .map(item => ({ role: item.role, content: item.content.slice(0, 1200) }));
+        .slice(-2)
+        .map(item => ({ role: item.role, content: item.content.slice(0, 900) }));
     }
 
     function containsPrivateDetails(text) {
@@ -247,7 +247,7 @@
         query,
         search_depth: 'basic',
         topic: 'general',
-        max_results: 3,
+        max_results: 2,
         include_answer: false,
         include_raw_content: false
       });
@@ -255,16 +255,16 @@
       if (!found.length) return { query, results: [], sources: [] };
 
       // 軽量な検索スニペットを使い、本文抽出の追加通信を省く。
-      const results = found.slice(0, 3).map(item => ({
+      const results = found.slice(0, 2).map(item => ({
         title: item.title || item.url,
         url: item.url,
-        content: (item.content || '').slice(0, 1200),
+        content: (item.content || '').slice(0, 800),
         score: item.score
       })).filter(item => item.url && item.content);
       return {
         query,
         results,
-        sources: found.slice(0, 3).filter(item => item.url).map(item => ({
+        sources: found.slice(0, 2).filter(item => item.url).map(item => ({
           label: item.title || new URL(item.url).hostname,
           url: item.url
         }))
@@ -439,7 +439,7 @@
           messages: buildConversationMessages(chat, value, searchData, searchError),
           temperature: 0.25,
           top_p: 0.8,
-          max_tokens: 480,
+          max_tokens: 384,
           stream: true,
           extra_body: { enable_thinking: false }
         });
