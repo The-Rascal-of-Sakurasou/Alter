@@ -717,13 +717,18 @@
 
         // 次の手は辞書内の未使用語だけから選ぶ。候補がなければ不正語を捏造せず終了する。
         const candidates = SHIRITORI_WORDS
-          .map(normalizeShiritoriWord)
-          .filter(candidate => candidate.startsWith(last) && !candidate.endsWith('ん') && !game.used.includes(candidate) && candidate !== kana);
+          .map(word => ({ word, normalized: normalizeShiritoriWord(word) }))
+          .filter(candidate => candidate.normalized.startsWith(last) &&
+            !candidate.normalized.endsWith('ん') &&
+            !game.used.includes(candidate.normalized) &&
+            candidate.normalized !== kana);
         if (!candidates.length) {
           delete chat.game;
           return 'その言葉は受け付けましたが、登録語彙に続けられる言葉がありません。今回は私の負けとしてゲームを終了します。';
         }
-        const answerKana = candidates[game.turn % candidates.length];
+        const selected = candidates[game.turn % candidates.length];
+        const answerKana = selected.normalized;
+        const answerWord = selected.word;
         if (!SHIRITORI_WORD_SET.has(answerKana) || answerKana.endsWith('ん') || game.used.includes(answerKana)) {
           delete chat.game;
           return '有効な次の言葉を確認できなかったため、ゲームを終了しました。';
@@ -731,7 +736,7 @@
         game.used.push(kana, answerKana);
         game.last = [...answerKana].at(-1);
         game.turn++;
-        return word + '。私の言葉は「' + answerKana + '」です。次は「' + game.last + '」からです。';
+        return word + '。私の言葉は「' + answerWord + '」です。次は「' + game.last + '」からです。';
       }
       return null;
     }
@@ -829,7 +834,8 @@
           if (output.length && output[output.length - 1] !== '') output.push('');
           continue;
         }
-        const parts = line.match(/[^。！？.!?]+[。！？.!?]?/g) || [line];
+        // URL内のドットでMarkdownリンクを分割しない。日本語句読点と英文の文末だけを境界にする。
+        const parts = line.split(/(?<=[。！？!?])\\s+|(?<=\\.)\\s+(?=[A-Z])/u);
         const kept = [];
         for (const part of parts) {
           const sentence = part.trim();
