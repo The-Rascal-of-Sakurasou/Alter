@@ -139,7 +139,7 @@
           </div>
         </form>
       </div>
-      <div class="footnote">AIモデルによる回答と、必要に応じたWeb検索を行います。検索には無料・キー不要のTavilyを使用します。</div>
+      <div class="footnote">必要に応じてWeb検索を行います。検索時は質問の検索語がTavilyに送信されます。個人情報や秘密は入力しないでください。</div>
     </main>
   </div>
   <script>
@@ -201,7 +201,15 @@
         .map(item => ({ role: item.role, content: item.content }));
     }
 
+    function containsPrivateDetails(text) {
+      return /[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(text) ||
+        /(?:\\+?81[-ー ]?)?0\\d{1,4}[-ー ]?\\d{1,4}[-ー ]?\\d{3,4}/.test(text) ||
+        /(?:〒?\\d{3}-?\\d{4})/.test(text) ||
+        /(パスワード|認証コード|APIキー|秘密鍵|クレジットカード番号|口座番号|私の住所|自宅住所|電話番号)/i.test(text);
+    }
+
     async function decideSearchQuery(engine, chat, currentText) {
+      if (containsPrivateDetails(currentText)) return '';
       const routerMessages = [
         {
           role: 'system',
