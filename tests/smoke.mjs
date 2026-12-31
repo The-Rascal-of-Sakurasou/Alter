@@ -274,7 +274,7 @@ test('0.8B is preferred and falls back to 2B when initialization fails', async (
   await page.locator('#prompt').fill('フォールバック確認');
   await page.locator('#send').click();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
-  assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
+  assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-2B-q4f16_1-MLC/);
   await context.close();
 });
 
