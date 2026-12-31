@@ -26,12 +26,20 @@ WebLLMでQwen3.5-0.8Bをブラウザー内で実行する構成に変更しま�
 
 ## サイト・テスト
 
-- [Alterを開く](https://the-rascal-of-sakurasou.github.io/Alter/)
-- [GitHub Actions — ブラウザー・リンク自動テスト](https://github.com/The-Rascal-of-Sakurasou/Alter/actions/workflows/smoke.yml)
-- [モデル評価・公開前判定表](docs/model-evaluation.md)
+| リンク | 内容 |
+|---|---|
+| [Alter 公開サイト](https://the-rascal-of-sakurasou.github.io/Alter/) | 現在の公開版 |
+| [GitHubリポジトリ](https://github.com/The-Rascal-of-Sakurasou/Alter) | ソースコード・変更履歴 |
+| [ブラウザー・リンク自動テスト](https://github.com/The-Rascal-of-Sakurasou/Alter/actions/workflows/smoke.yml) | Playwright/ChromiumによるUI・リンクの回帰テスト |
+| [自動テストコード](https://github.com/The-Rascal-of-Sakurasou/Alter/blob/main/tests/smoke.mjs) | 送信、Markdown、コピー、履歴、レスポンシブ、リンクのテスト |
+| [公開前判定表](docs/model-evaluation.md#最終調整公開前判定表-2026-12-31) | 実装・実機確認・品質評価の判定基準 |
+| [モデル評価計画](docs/model-evaluation.md) | 固定問題、採点基準、モデル比較 |
+| [開発計画](docs/development-plan.md) | 実装状況、未完了項目、開発フェーズ |
+| [アーキテクチャ](docs/architecture.md) | AI・検索・検証の構成方針 |
+| [AI開発方針](docs/ai-development.md) | モデル、検索、ツール等の開発方針 |
+| [総合事前調査](docs/research-master.md) | 競合、検索、データ、セキュリティ等の調査 |
 
-自動テストはWebLLMと検索APIをモックして、送信・Markdown・コピー・履歴・リンク表示を確認する。実モデルの推論品質、WebGPU、実際のTavily接続、実機負荷は別途確認が必要。
-
+自動テストはWebLLMと検索APIをモックして、送信・Markdown・コピー・履歴・リンク表示を確認する。実モデルの推論品質、WebGPU、実際のTavily接続、実機負荷は別途確認が必要。GitHub Actionsの最新実行結果は、上記の自動テストリンクから確認できる。
 ## 注意
 
 無料プランや公開モデルには、利用上限、ライセンス、端末性能等の制約があります。0円運用は目標であり、無制限の利用や将来にわたる無料提供を保証するものではありません。
