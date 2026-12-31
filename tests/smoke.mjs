@@ -51,8 +51,8 @@ async function makePage() {
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
       "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
-      "    const body = user === 'お願いします' && hasPriorAssistant ? '## 文脈継続テスト\\n\\n直前の依頼を引き継ぎました。' : user === '確認依頼を出す' ? '続けて実装しますか？' : user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
-      "    return { async *[Symbol.asyncIterator]() { for (const part of [body.slice(0, 18), body.slice(18)]) yield { choices: [{ delta: { content: part } }] }; } };",
+      "    const body = user.startsWith('長文テスト') ? Array.from({ length: 260 }, (_, i) => '段落' + i + '：長い回答が途中で消えず、最後まで保存されることを確認します。').join('\\n\\n') : user === 'thinkタグ確認' ? '<think>内部タグが閉じていなくても回答本文は残ります。' : user === 'お願いします' && hasPriorAssistant ? '## 文脈継続テスト\\n\\n直前の依頼を引き継ぎました。' : user === '確認依頼を出す' ? '続けて実装しますか？' : user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
+      "    return { async *[Symbol.asyncIterator]() { const size = body.length > 1000 ? 48 : body.length; for (let i = 0; i < body.length; i += size) { yield { choices: [{ delta: { content: body.slice(i, i + size) } }] }; if (body.length > 1000) await new Promise(resolve => setTimeout(resolve, 10)); } } };",
       "  }}}};",
       "}"
     ].join('\n')
@@ -168,4 +168,31 @@ test('project documentation links resolve to existing files or valid HTTPS URLs'
       }
     }
   }
+});
+
+
+test('long streamed answers remain visible and are saved in chat history', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.locator('#prompt').fill('長文テスト');
+  await page.locator('#send').click();
+  await page.getByText('段落259：長い回答が途中で消えず、最後まで保存されることを確認します。').waitFor({ timeout: 15000 });
+  const visibleText = await page.locator('.message.assistant .message-content').innerText();
+  assert.match(visibleText, /段落0：/);
+  assert.match(visibleText, /段落259：/);
+  await page.reload();
+  await page.getByText('段落259：長い回答が途中で消えず、最後まで保存されることを確認します。').waitFor();
+  const restoredText = await page.locator('.message.assistant .message-content').innerText();
+  assert.match(restoredText, /段落0：/);
+  assert.match(restoredText, /段落259：/);
+  await context.close();
+});
+
+test('an unclosed think tag does not erase the remaining answer', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.locator('#prompt').fill('thinkタグ確認');
+  await page.locator('#send').click();
+  await page.getByText('内部タグが閉じていなくても回答本文は残ります。').waitFor();
+  await context.close();
 });
