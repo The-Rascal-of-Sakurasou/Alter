@@ -372,10 +372,10 @@
 
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
 
-    // WebLLM: まず高性能な2Bモデルを試し、初期化できない環境では0.8Bへ戻す。
+    // 起動時間を優先し、通常は0.8Bモデルを使用。起動できない場合のみ2Bを試す。
     const MODEL_CANDIDATES = [
-      'Qwen3.5-2B-q4f16_1-MLC',
-      'Qwen3.5-0.8B-q4f16_1-MLC'
+      'Qwen3.5-0.8B-q4f16_1-MLC',
+      'Qwen3.5-2B-q4f16_1-MLC'
     ];
     let activeModelId = MODEL_CANDIDATES[0];
     let aiEnginePromise = null;
@@ -410,14 +410,14 @@
               continue;
             }
             if (index > 0) {
-              setStatus('高性能モデルを起動できなかったため、軽量モデルへ切り替えています…');
+              setStatus('軽量モデルを起動できなかったため、2Bモデルへ切り替えています…');
             }
             let modelCached = false;
             try {
               modelCached = await webllm.hasModelInCache(modelId, appConfig);
             } catch {}
             setStatus(
-              (index > 0 ? '軽量モデル：' : '高性能モデル：') +
+              (index === 0 ? '軽量モデル：' : '2Bモデル：') +
               (modelCached ? '保存済みモデルを起動しています…' : '初回ダウンロード中…')
             );
             try {
@@ -426,7 +426,7 @@
               const engine = await webllm.CreateMLCEngine(modelId, {
                 appConfig,
                 initProgressCallback: progress => {
-                  const prefix = index > 0 ? '軽量モデル：' : '高性能モデル：';
+                  const prefix = index === 0 ? '軽量モデル：' : '2Bモデル：';
                   const fraction = Number(progress?.progress);
                   if (Number.isFinite(fraction) && fraction >= 0 && fraction <= 1) {
                     const percent = Math.min(100, Math.floor(fraction * 100));
@@ -444,13 +444,13 @@
               });
               activeModelId = modelId;
               if (index > 0) {
-                setStatus('軽量モデルで起動しました。高性能モデルはこの環境で初期化できませんでした。');
+                setStatus('2Bモデルで起動しました。');
               }
               return engine;
             } catch (error) {
               lastError = error;
               if (index === 0) {
-                setStatus('2Bモデルの起動に失敗しました。軽量モデルを試しています…');
+                setStatus('0.8Bモデルの起動に失敗しました。2Bモデルを試しています…');
               }
             }
           }
@@ -966,7 +966,7 @@
       if (preloadButton.disabled) return;
       preloadButton.disabled = true;
       preloadButton.textContent = '準備中…';
-      setStatus('高性能モデルの準備を開始しています…');
+      setStatus('AIモデルの準備を開始しています…');
       try {
         await getAIEngine();
         setStatus('AIモデルの準備が完了しました。次回から保存データを再利用します。');
@@ -1155,12 +1155,11 @@
         try {
           await runGeneration(engine);
         } catch (generationError) {
-          // 2B推論中にGPUデバイスが失われた場合、モデルを再初期化せず
-          // 小さい0.8Bへ切り替えて同じ入力を一度だけ再試行する。
+          // 軽量モデルの推論中にGPUデバイスが失われた場合、2Bモデルへ切り替えて一度だけ再試行する。
           if (activeModelId !== MODEL_CANDIDATES[0]) throw generationError;
-          setStatus('高性能モデルが推論中に停止しました。軽量モデルを再読み込みしています…');
+          setStatus('軽量モデルが推論中に停止しました。2Bモデルへ切り替えています…');
           aiEnginePromise = null;
-          // すでに生成できた文章は破棄せず、軽量モデルに続きを依頼する。
+          // すでに生成できた文章は破棄せず、2Bモデルに続きを依頼する。
           if (responseMessage) responseMessage.textContent = sanitizeModelOutput(answer.content);
           const fallbackEngine = await getAIEngine(1);
           await runGeneration(fallbackEngine, !!answer.content.trim());
