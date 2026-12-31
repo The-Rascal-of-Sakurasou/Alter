@@ -224,8 +224,12 @@
 
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
 
-    // WebLLM: 会話の意味理解と文章生成を行う実際の生成AIモデル
-    const MODEL_ID = 'Qwen3.5-0.8B-q4f16_1-MLC';
+    // WebLLM: まず高性能な2Bモデルを試し、初期化できない環境では0.8Bへ戻す。
+    const MODEL_CANDIDATES = [
+      'Qwen3.5-2B-q4f16_1-MLC',
+      'Qwen3.5-0.8B-q4f16_1-MLC'
+    ];
+    let activeModelId = MODEL_CANDIDATES[0];
     let aiEnginePromise = null;
 
     async function getAIEngine() {
@@ -241,34 +245,55 @@
           }
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
-          // WebLLMの現在の組み込み一覧に存在するモデルだけを起動する。
-          // 未対応IDを曖昧な初期化エラーとして扱わず、原因を明示する。
           const availableModels = webllm.prebuiltAppConfig?.model_list || [];
-          const modelIsAvailable = availableModels.some(item => item.model_id === MODEL_ID);
-          if (!modelIsAvailable) {
-            throw new Error('現在読み込んだWebLLMでは指定モデルを確認できません。モデルIDとWebLLMの対応状況を確認してください。');
-          }
-          // モデル本体はCache APIに保存し、次回以降の再ダウンロードを避ける。
           const appConfig = {
             ...webllm.prebuiltAppConfig,
             cacheBackend: 'cache'
           };
-          // ブラウザーに可能な範囲でサイトデータの保持を依頼する。
           if (navigator.storage?.persist) {
             try { await navigator.storage.persist(); } catch {}
           }
-          let modelCached = false;
-          try {
-            modelCached = await webllm.hasModelInCache(MODEL_ID, appConfig);
-          } catch {}
-          setStatus(modelCached ? '保存済みAIモデルを起動しています…' : 'AIモデルを初回ダウンロードしています…');
-          return await webllm.CreateMLCEngine(MODEL_ID, {
-            appConfig,
-            initProgressCallback: progress => {
-              const message = progress?.text || (modelCached ? '保存済みAIモデルを読み込んでいます…' : 'AIモデルをダウンロードしています…');
-              setStatus(message);
+
+          let lastError = null;
+          for (let index = 0; index < MODEL_CANDIDATES.length; index++) {
+            const modelId = MODEL_CANDIDATES[index];
+            if (!availableModels.some(item => item.model_id === modelId)) {
+              lastError = new Error('WebLLMのモデル一覧に ' + modelId + ' がありません。');
+              continue;
             }
-          });
+            if (index > 0) {
+              setStatus('高性能モデルを起動できなかったため、軽量モデルへ切り替えています…');
+            }
+            let modelCached = false;
+            try {
+              modelCached = await webllm.hasModelInCache(modelId, appConfig);
+            } catch {}
+            setStatus(
+              (index > 0 ? '軽量モデル：' : '高性能モデル：') +
+              (modelCached ? '保存済みモデルを起動しています…' : '初回ダウンロード中…')
+            );
+            try {
+              const engine = await webllm.CreateMLCEngine(modelId, {
+                appConfig,
+                initProgressCallback: progress => {
+                  const message = progress?.text ||
+                    (modelCached ? '保存済みAIモデルを読み込んでいます…' : 'AIモデルをダウンロードしています…');
+                  setStatus((index > 0 ? '軽量モデル：' : '高性能モデル：') + message);
+                }
+              });
+              activeModelId = modelId;
+              if (index > 0) {
+                setStatus('軽量モデルで起動しました。高性能モデルはこの環境で初期化できませんでした。');
+              }
+              return engine;
+            } catch (error) {
+              lastError = error;
+              if (index === 0) {
+                setStatus('2Bモデルの起動に失敗しました。軽量モデルを試しています…');
+              }
+            }
+          }
+          throw lastError || new Error('利用可能なAIモデルを起動できませんでした。');
         })().catch(error => {
           aiEnginePromise = null;
           throw error;
@@ -383,8 +408,8 @@
           '固有名詞やネットミームが出ても、ユーザーが説明・分析・役割設定を求めていない限り、意味や由来を長々と説明したり、ユーザーの意図を推測して質問攻めにしたりしないでください。',
           '知らない固有名詞は知っているふりをせず、必要な場合だけ「その名前について、どの点を話しますか？」のように短く確認してください。単なる相づちや発言なら、無理に確認質問を追加しないでください。',
           '「あなたは何者か」「どういう設定か」などを尋ねられていない限り、ユーザーが名乗った人物・キャラクター・名前をAIの役割やシステム設定に置き換えないでください。',
-          '回答前に、ユーザーが実際に質問・依頼をしたのか、単に発言しただけなのかを区別してください。発言だけなら、短い会話として返答してください。'
-          '毎回、見出し・箇条書き・結論・根拠の定型構成にしないでください。情報を整理した方が読みやすい場合や、ユーザーが求めた場合だけ構造化してください。',
+          '回答前に、ユーザーが実際に質問・依頼をしたのか、単に発言しただけなのかを区別してください。発言だけなら、短い会話として返答してください。',
+          '毎回、見出し・箇条書き・結論・根拠の定型構成にしないでください。情報を整理した方が読みやすい場合や、ユーザーが求めた場合だけ構造化してください.',
           '不自然に丁寧すぎる表現、過剰な称賛、決まり文句、不要な前置き、同じ内容の言い直しを避けてください。',
           '簡単な質問には簡潔に答え、複雑な依頼には必要な範囲で詳しく答えてください。長さは質問の難しさとユーザーの希望に合わせてください。',
           '回答対象は今回の最新ユーザー入力です。過去の話題は、今回の入力が明確に参照・継続している場合に限って使ってください。',
@@ -784,7 +809,7 @@
         answer.sources = searchData?.sources || [];
         if (searchError) answer.searchWarning = searchError;
         if (activeId === chat.id) renderMessages();
-        setStatus(searchData?.results?.length ? 'AI回答・Web検索済み' : searchError ? 'Web検索に失敗・AI回答' : 'AIモデル：' + MODEL_ID);
+        setStatus(searchData?.results?.length ? 'AI回答・Web検索済み' : searchError ? 'Web検索に失敗・AI回答' : 'AIモデル：' + activeModelId);
       } catch (error) {
         const detail = error?.message || String(error);
         if (answer) {
