@@ -285,7 +285,7 @@ test('keeps the model loaded across sends and rebuilds the lightweight engine af
   await page.evaluate(() => localStorage.setItem('alter-test-device-lost', '1'));
   await page.locator('#prompt').fill('GPU復旧テスト');
   await page.locator('#send').click();
-  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  await page.getByRole('heading', { name: 'テスト回答' }).last().waitFor();
   assert.equal(await page.evaluate(() => globalThis.__alterEngineCreates), 2, 'engine should be recreated after disposed-object failure');
   assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
   await page.locator('#prompt').fill('2回目の送信');
@@ -301,7 +301,7 @@ test('short self-identification is answered briefly without invoking model-gener
   await page.locator('#prompt').fill('はい、野獣先輩です。');
   await page.locator('#send').click();
   await page.getByText('そうなんですね。').waitFor();
-  assert.equal(await page.locator('.message.assistant').last().innerText(), 'そうなんですね。');
+  assert.equal(await page.locator('.message.assistant .message-content').last().innerText(), 'そうなんですね。');
   await context.close();
 });
 
