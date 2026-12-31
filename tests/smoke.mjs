@@ -105,9 +105,13 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
 
   // モバイル幅でも入力欄と会話領域が画面幅からはみ出さないことを確認。
-  await page.setViewportSize({ width: 390, height: 844 });
-  const mobileBounds = await page.locator('.composer-wrap').boundingBox();
-  assert.ok(mobileBounds && mobileBounds.x >= 0 && mobileBounds.x + mobileBounds.width <= 390);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const composerBounds = await page.locator('.composer-wrap').boundingBox();
+    assert.ok(composerBounds && composerBounds.x >= 0 && composerBounds.x + composerBounds.width <= width, 'composer overflow at ' + width + 'px');
+    const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(documentWidth <= width, 'horizontal page overflow at ' + width + 'px');
+  }
 
   // Enter送信を3回行い、送信ロックが解除されることを確認。
   for (let i = 0; i < 3; i++) {
