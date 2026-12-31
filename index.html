@@ -354,6 +354,20 @@
         return false;
       }
     }
+    // ページがバックグラウンド化・終了する直前にも、生成途中の回答を同期保存する。
+    // 通常のストリーミング中は保存頻度を下げ、localStorageによるメインスレッド停止を抑える。
+    let lastLifecycleSaveAt = 0;
+    function saveCurrentProgress() {
+      const now = Date.now();
+      if (now - lastLifecycleSaveAt < 500) return;
+      lastLifecycleSaveAt = now;
+      try { saveChats(); } catch {}
+    }
+    window.addEventListener('pagehide', saveCurrentProgress);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveCurrentProgress();
+    });
+
     function activeChat() { return chats.find(chat => chat.id === activeId) || null; }
 
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
@@ -1076,36 +1090,65 @@
 
         // WebLLMは毎回messagesを受け取るため、送信のたびにresetChat()を呼ばない。
         // resetChatはモデルのアンロードではないが、会話状態の初期化も不要なので省略する。
-        const runGeneration = async selectedEngine => {
-          const stream = await selectedEngine.chat.completions.create({
-            messages: modelMessages,
-            temperature: 0.35,
-            top_p: 0.85,
-            frequency_penalty: 0.45,
-            presence_penalty: 0.05,
-            max_tokens: 384,
-            stream: true,
-            extra_body: { enable_thinking: false }
-          });
+        const runGeneration = async (selectedEngine, continueExisting = false) => {
+          // 長文は複数回に分けて生成し、モデル側の出力上限による不自然な中断を減らす。
+          // 各回の最大値を抑えつつ、前回の回答を渡して自然に続きを生成する。
+          let continuation = continueExisting;
+          let reachedSegmentLimit = false;
+          for (let segment = 0; segment < 3; segment++) {
+            const requestMessages = continuation && answer.content.trim()
+              ? [
+                  ...modelMessages,
+                  { role: 'assistant', content: answer.content },
+                  { role: 'user', content: '直前の回答の続きを書いてください。すでに書いた内容を繰り返さず、途中の文や項目から自然につなげてください。回答を完結させてください。' }
+                ]
+              : modelMessages;
+            const stream = await selectedEngine.chat.completions.create({
+              messages: requestMessages,
+              temperature: 0.35,
+              top_p: 0.85,
+              frequency_penalty: 0.45,
+              presence_penalty: 0.05,
+              max_tokens: 512,
+              stream: true,
+              extra_body: { enable_thinking: false }
+            });
 
-          let lastPaintAt = 0;
-          let lastCheckpointAt = Date.now();
-          for await (const chunk of stream) {
-            const piece = chunk.choices?.[0]?.delta?.content || '';
-            if (!piece) continue;
-            answer.content += piece;
-            const now = Date.now();
-            if (activeId === chat.id && responseMessage && now - lastPaintAt >= 80) {
+            let lastPaintAt = 0;
+            let lastCheckpointAt = Date.now();
+            let finishReason = null;
+            for await (const chunk of stream) {
+              const choice = chunk.choices?.[0];
+              const piece = choice?.delta?.content || '';
+              if (choice?.finish_reason) finishReason = choice.finish_reason;
+              if (!piece) continue;
+              answer.content += piece;
+              const now = Date.now();
+              if (activeId === chat.id && responseMessage && now - lastPaintAt >= 120) {
+                responseMessage.textContent = sanitizeModelOutput(answer.content);
+                lastPaintAt = now;
+              }
+              // 全履歴の同期保存は重いため、間隔を広げて描画・推論を優先する。
+              if (now - lastCheckpointAt >= 10000) {
+                saveChats();
+                lastCheckpointAt = now;
+              }
+            }
+            if (activeId === chat.id && responseMessage) {
               responseMessage.textContent = sanitizeModelOutput(answer.content);
-              lastPaintAt = now;
             }
-            if (now - lastCheckpointAt >= 1800) {
-              saveChats();
-              lastCheckpointAt = now;
+
+            if (finishReason === 'length' || finishReason === 'max_tokens') {
+              continuation = true;
+              if (segment === 2) reachedSegmentLimit = true;
+              else setStatus('回答が長いため、続きを生成しています…');
+              if (reachedSegmentLimit) break;
+              continue;
             }
+            break;
           }
-          if (activeId === chat.id && responseMessage) {
-            responseMessage.textContent = sanitizeModelOutput(answer.content);
+          if (reachedSegmentLimit) {
+            setStatus('長文回答の生成上限に達しました。必要なら「続きを書いて」と送信してください。');
           }
         };
 
@@ -1117,10 +1160,10 @@
           if (activeModelId !== MODEL_CANDIDATES[0]) throw generationError;
           setStatus('高性能モデルが推論中に停止しました。軽量モデルを再読み込みしています…');
           aiEnginePromise = null;
-          answer.content = '';
-          if (responseMessage) responseMessage.textContent = '';
+          // すでに生成できた文章は破棄せず、軽量モデルに続きを依頼する。
+          if (responseMessage) responseMessage.textContent = sanitizeModelOutput(answer.content);
           const fallbackEngine = await getAIEngine(1);
-          await runGeneration(fallbackEngine);
+          await runGeneration(fallbackEngine, !!answer.content.trim());
         }
 
         answer.content = removeConsecutiveRepetition(sanitizeModelOutput(answer.content));
