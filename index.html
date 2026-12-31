@@ -355,33 +355,31 @@
     }
 
     function removeConsecutiveRepetition(text) {
-      const paragraphs = String(text || '').split(/(\n{2,})/);
-      const cleaned = [];
-      let previousParagraph = '';
-      for (const part of paragraphs) {
-        if (/^\n{2,}$/.test(part)) {
-          if (cleaned.length && cleaned[cleaned.length - 1] !== part) cleaned.push(part);
+      // 文・段落をまたいだ同一文の反復も除去する。
+      const source = String(text || '').replace(/\r/g, '').trim();
+      if (!source) return '';
+      const seen = new Set();
+      const output = [];
+      const lines = source.split('\n');
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+          if (output.length && output[output.length - 1] !== '') output.push('');
           continue;
         }
-        const paragraph = part.trim();
-        if (!paragraph) continue;
-        if (paragraph === previousParagraph) continue;
-        const sentences = paragraph.split(/(?<=[。！？.!?])\s*/);
-        const uniqueSentences = [];
-        let previousSentence = '';
-        for (const sentence of sentences) {
-          const normalized = sentence.trim();
-          if (!normalized || normalized === previousSentence) continue;
-          uniqueSentences.push(normalized);
-          previousSentence = normalized;
+        const parts = line.match(/[^。！？.!?]+[。！？.!?]?/g) || [line];
+        const kept = [];
+        for (const part of parts) {
+          const sentence = part.trim();
+          if (!sentence) continue;
+          const key = sentence.replace(/[\s　]+/g, '').replace(/[「」『』"'“”]/g, '');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          kept.push(sentence);
         }
-        const result = uniqueSentences.join(' ');
-        if (result) {
-          cleaned.push(result);
-          previousParagraph = paragraph;
-        }
+        if (kept.length) output.push(kept.join(' '));
       }
-      return cleaned.join('').trim();
+      return output.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
 
     function renderMessages() {
@@ -537,9 +535,11 @@
         setStatus(searchData?.results?.length ? '検索資料を確認して回答を生成しています…' : '回答を生成しています…');
         const stream = await engine.chat.completions.create({
           messages: buildConversationMessages(chat, value, searchData, searchError),
-          temperature: 0.45,
-          top_p: 0.9,
-          max_tokens: 320,
+          temperature: 0.35,
+          top_p: 0.85,
+          frequency_penalty: 0.65,
+          presence_penalty: 0.15,
+          max_tokens: 256,
           stream: true,
           extra_body: { enable_thinking: false }
         });
