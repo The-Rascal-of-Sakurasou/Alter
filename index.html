@@ -323,12 +323,13 @@
     }
 
     function getPriorMessages(chat, currentText) {
-      if (!isClearFollowUp(currentText) && !isContextualConfirmation(currentText, chat)) return [];
+      const gameActive = chat?.game?.type === 'akinator';
+      if (!gameActive && !isClearFollowUp(currentText) && !isContextualConfirmation(currentText, chat)) return [];
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
-        .slice(-2)
-        .map(item => ({ role: item.role, content: item.content.slice(0, 900) }));
+        .slice(gameActive ? -12 : -2)
+        .map(item => ({ role: item.role, content: item.content.slice(0, 700) }));
     }
 
     function containsPrivateDetails(text) {
@@ -398,25 +399,61 @@
     // 短い自己紹介・断定文は、小型モデルに長い背景説明を捏造させず自然な相づちで返す。
     // 質問・依頼・検索指示が含まれる文は対象外とし、通常の生成AIへ渡す。
     // しりとりのような遊びは質問応答と分け、会話履歴を見てターンを進める。
+    // 会話中のゲーム状態はチャット単位で保存し、通常会話と混同しない。
     function getWordGameReply(text, chat) {
       const value = String(text || '').trim();
+      const game = chat?.game;
       const history = (chat?.messages || []).filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
       const lastAssistant = history.length >= 3 ? history[history.length - 3]?.content || '' : '';
-      const active = /しりとり|次は「|次は「|「.+」から始まる言葉/u.test(lastAssistant) || /^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)/u.test(value);
-      if (!active) return null;
-      if (/^(やめ|終了|おわり|終わり|ストップ)/u.test(value)) return 'しりとりを終了します。';
-      if (/^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)$/u.test(value)) return 'しりとりですね。私から始めます。\nりんご。次は「ご」です。';
-      const previous = lastAssistant.match(/次は「(.)」/u)?.[1];
-      if (previous && value) {
-        const first = [...value][0];
-        if (first !== previous) return '「' + previous + '」から始まる言葉でお願いします。';
-        const last = [...value].at(-1);
-        if (last === 'ん') return '「ん」で終わりました。私の勝ちです。もう一度やりますか？';
-        const replies = { あ:'あさがお', い:'いちご', う:'うさぎ', え:'えんぴつ', お:'おにぎり', か:'かさ', き:'きつね', く:'くるま', け:'けむし', こ:'こあら', さ:'さくら', し:'しんぶん', す:'すいか', せ:'せみ', そ:'そら', た:'たぬき', ち:'ちず', つ:'つばめ', て:'てがみ', と:'とけい', な:'なす', に:'にわとり', ぬ:'ぬりえ', ね:'ねこ', の:'のり', は:'はな', ひ:'ひこうき', ふ:'ふね', へ:'へび', ほ:'ほたる', ま:'まくら', み:'みかん', む:'むし', め:'めだか', も:'もも', や:'やま', ゆ:'ゆき', よ:'よる', ら:'らっぱ', り:'りす', る:'るすばん', れ:'れもん', ろ:'ろうそく', わ:'わに' };
+
+      if (/^(ゲーム終了|遊びを終了|終了|やめる|やめて)$/u.test(value)) {
+        if (chat) delete chat.game;
+        return 'ゲームを終了しました。通常の会話に戻ります。';
+      }
+
+      if (/^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)$/u.test(value)) {
+        chat.game = { type: 'shiritori', last: 'ご', used: ['りんご'], turn: 0 };
+        return 'しりとりですね。私から始めます。\nりんご。次は「ご」です。';
+      }
+      if (game?.type === 'shiritori' || /しりとり/u.test(value)) {
+        if (!game || game.type !== 'shiritori') {
+          chat.game = { type: 'shiritori', last: 'ご', used: ['りんご'], turn: 0 };
+          return 'しりとりですね。私から始めます。\nりんご。次は「ご」です。';
+        }
+        const word = value.replace(/[。！!？?\s　]/gu, '');
+        const kana = word.normalize('NFKC').replace(/[ぁぃぅぇぉっゃゅょゎ]/gu, c => ({'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ'}[c] || c));
+        if (!word || !/^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(kana)) return 'ひらがな・カタカナで言葉を入力してください。';
+        const chars = [...kana];
+        const first = chars[0];
+        const last = chars.at(-1);
+        if (first !== game.last) return '「' + game.last + '」から始まる言葉でお願いします。';
+        if (game.used.includes(kana)) return 'その言葉はすでに出ています。別の言葉をどうぞ。';
+        if (last === 'ん') {
+          delete chat.game;
+          return '「' + word + '」ですね。「ん」で終わったので、あなたの負けです。もう一度遊ぶ場合は「しりとりしよう」と入力してください。';
+        }
+        game.used.push(kana);
+        const replies = { あ:'あさがお', い:'いちご', う:'うさぎ', え:'えんぴつ', お:'おにぎり', か:'かさ', き:'きつね', く:'くるま', け:'けんだま', こ:'こあら', さ:'さくら', し:'しんぶん', す:'すいか', せ:'せみ', そ:'そら', た:'たぬき', ち:'ちず', つ:'つばめ', て:'てがみ', と:'とけい', な:'なす', に:'にわとり', ぬ:'ぬりえ', ね:'ねこ', の:'のり', は:'はな', ひ:'ひこうき', ふ:'ふね', へ:'へび', ほ:'ほたる', ま:'まくら', み:'みかん', む:'むし', め:'めだか', も:'もも', や:'やま', ゆ:'ゆき', よ:'よる', ら:'らっぱ', り:'りす', る:'るすばん', れ:'れもん', ろ:'ろうそく', わ:'わに' };
         const answer = replies[last] || (last + 'あさ');
-        const next = [...answer].at(-1);
-        if (next === 'ん') return '「' + answer + '」。次は「' + next + '」です。';
-        return answer + '。次は「' + next + '」です。';
+        const answerKana = answer.normalize('NFKC');
+        if (game.used.includes(answerKana)) return '「' + word + '」ですね。次の言葉を考えています。もう一度入力してください。';
+        game.used.push(answerKana);
+        game.last = [...answerKana].at(-1);
+        game.turn++;
+        return answer + '。次は「' + game.last + '」です。';
+      }
+
+      if (/^(アキネーター|アキネーターしよう|アキネーターやろう|当ててみて|私が考えているものを当てて)$/u.test(value)) {
+        chat.game = { type: 'akinator', turn: 0 };
+        return 'アキネーター風ゲームを始めます。人物・キャラクター・作品・物など、何か一つ思い浮かべてください。\nそれでは、実在するものですか？（はい／いいえ／分からない）';
+      }
+      if (game?.type === 'akinator') {
+        if (/^(答え|ギブアップ|正解を教えて)$/u.test(value)) {
+          delete chat.game;
+          return '今回はここで終了します。もう一度遊ぶ場合は「アキネーター」と入力してください。';
+        }
+        game.turn++;
+        return null; // 推理の継続は会話履歴を含めて生成AIに任せる。
       }
       return null;
     }
@@ -465,6 +502,12 @@
       };
       const priorMessages = getPriorMessages(chat, currentText);
       const messagesForModel = [systemMessage, ...priorMessages];
+      if (chat?.game?.type === 'akinator') {
+        messagesForModel.push({
+          role: 'system',
+          content: '現在はアキネーター風の推理ゲーム中です。ユーザーが思い浮かべた対象を、これまでの全回答と矛盾しないように推理してください。毎ターン、原則として「はい／いいえ／分からない」で答えられる質問を一つだけ行ってください。質問は候補を効率よく絞れるものにし、同じ質問を繰り返さないでください。十分に絞れたら「あなたが考えているのは○○ですか？」と推測してください。外れた場合は謝って次の質問を一つ続けてください。根拠なく断定せず、質問数を数えてください。ゲーム以外の説明や通常のAI自己紹介はしないでください。'
+        });
+      }
       if (searchData?.results?.length) {
         const evidence = searchData.results.map((item, index) =>
           '[' + (index + 1) + '] ' + item.title + '\nURL: ' + item.url + '\n' + item.content
