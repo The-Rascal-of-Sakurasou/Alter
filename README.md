@@ -24,9 +24,13 @@ WebLLMでQwen3.5-0.8Bをブラウザー内で実行する構成に変更しま�
 | [モデル評価](docs/model-evaluation.md) | モデルと推論ランタイムの比較 |
 | [総合事前調査](docs/research-master.md) | 競合、検索、データ、セキュリティ等の調査 |
 
-## サイト
+## サイト・テスト
 
-https://the-rascal-of-sakurasou.github.io/Alter/
+- [Alterを開く](https://the-rascal-of-sakurasou.github.io/Alter/)
+- [GitHub Actions — ブラウザー・リンク自動テスト](https://github.com/The-Rascal-of-Sakurasou/Alter/actions/workflows/smoke.yml)
+- [モデル評価・公開前判定表](docs/model-evaluation.md)
+
+自動テストはWebLLMと検索APIをモックして、送信・Markdown・コピー・履歴・リンク表示を確認する。実モデルの推論品質、WebGPU、実際のTavily接続、実機負荷は別途確認が必要。
 
 ## 注意
 
