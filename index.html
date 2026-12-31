@@ -397,16 +397,22 @@
           }
           let adapter = null;
           const adapterErrors = [];
-          // 端末によって既定の電力設定ではアダプターが返らない場合があるため、
-          // 標準設定・省電力・高性能の順に取得を試す。
-          for (const options of [undefined, { powerPreference: 'low-power' }, { powerPreference: 'high-performance' }]) {
-            try {
-              adapter = options
-                ? await navigator.gpu.requestAdapter(options)
-                : await navigator.gpu.requestAdapter();
-              if (adapter) break;
-            } catch (error) {
-              adapterErrors.push(error?.message || String(error));
+          // GPU初期化直後の一時的な取得失敗を考慮し、設定を変えて短時間だけ再試行する。
+          const adapterPreferences = [undefined, { powerPreference: 'low-power' }, { powerPreference: 'high-performance' }];
+          for (let attempt = 0; attempt < 2 && !adapter; attempt++) {
+            for (const options of adapterPreferences) {
+              try {
+                adapter = options
+                  ? await navigator.gpu.requestAdapter(options)
+                  : await navigator.gpu.requestAdapter();
+                if (adapter) break;
+              } catch (error) {
+                adapterErrors.push(error?.message || String(error));
+              }
+            }
+            if (!adapter && attempt === 0) {
+              setStatus('GPUアダプターを再確認しています…');
+              await new Promise(resolve => setTimeout(resolve, 400));
             }
           }
           if (!adapter) {
@@ -1280,8 +1286,10 @@
       } catch (error) {
         const detail = error?.message || String(error);
         if (answer) {
-          answer.content = '回答を生成できませんでした。\n' + detail +
-            '\n\n入力内容は履歴に残っています。原因を確認してから、もう一度送信してください。';
+          const partial = String(answer.content || '').trim();
+          answer.content = (partial ? partial + '\n\n' : '') +
+            '回答の生成が中断されました。\n' + detail +
+            '\n\n入力内容と生成済みの文章は履歴に保存されています。GPUまたはAIエンジンの状態を確認してから再試行してください。';
           if (chat && activeId === chat.id) renderMessages();
         }
         setStatus('送信またはAI生成でエラーが発生しました：' + detail.slice(0, 100));
