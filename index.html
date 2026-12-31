@@ -232,7 +232,7 @@
     let activeModelId = MODEL_CANDIDATES[0];
     let aiEnginePromise = null;
 
-    async function getAIEngine() {
+    async function getAIEngine(startIndex = 0) {
       if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') {
         throw new Error('このブラウザーではWebGPUを利用できません。WebGPU対応ブラウザーが必要です。');
       }
@@ -255,7 +255,7 @@
           }
 
           let lastError = null;
-          for (let index = 0; index < MODEL_CANDIDATES.length; index++) {
+          for (let index = startIndex; index < MODEL_CANDIDATES.length; index++) {
             const modelId = MODEL_CANDIDATES[index];
             if (!availableModels.some(item => item.model_id === modelId)) {
               lastError = new Error('WebLLMのモデル一覧に ' + modelId + ' がありません。');
@@ -762,43 +762,57 @@
           searchError = '検索結果が見つかりませんでした。';
         }
 
-        // WebLLM内部に残る前回の生成状態を毎回リセットする。
-        // 必要な会話履歴はmessagesに明示的に渡すため、これで文脈は失われない。
-        await engine.resetChat();
-
         setStatus(searchData?.results?.length ? '検索資料を確認して回答を生成しています…' : '回答を生成しています…');
-        const stream = await engine.chat.completions.create({
-          messages: buildConversationMessages(chat, value, searchData, searchError),
-          temperature: 0.35,
-          top_p: 0.85,
-          frequency_penalty: 0.45,
-          presence_penalty: 0.05,
-          max_tokens: 384,
-          stream: true,
-          extra_body: { enable_thinking: false }
-        });
-
-        // 生成中のDOM更新を間引き、長文での再描画負荷を抑える。
+        const modelMessages = buildConversationMessages(chat, value, searchData, searchError);
         const responseMessage = messages.querySelector('.message.assistant:last-child .message-content');
-        let lastPaintAt = 0;
-        let lastCheckpointAt = Date.now();
-        for await (const chunk of stream) {
-          const piece = chunk.choices?.[0]?.delta?.content || '';
-          if (!piece) continue;
-          answer.content += piece;
-          const now = Date.now();
-          if (activeId === chat.id && responseMessage && now - lastPaintAt >= 80) {
+
+        // WebLLMは毎回messagesを受け取るため、送信のたびにresetChat()を呼ばない。
+        // resetChatはモデルのアンロードではないが、会話状態の初期化も不要なので省略する。
+        const runGeneration = async selectedEngine => {
+          const stream = await selectedEngine.chat.completions.create({
+            messages: modelMessages,
+            temperature: 0.35,
+            top_p: 0.85,
+            frequency_penalty: 0.45,
+            presence_penalty: 0.05,
+            max_tokens: 384,
+            stream: true,
+            extra_body: { enable_thinking: false }
+          });
+
+          let lastPaintAt = 0;
+          let lastCheckpointAt = Date.now();
+          for await (const chunk of stream) {
+            const piece = chunk.choices?.[0]?.delta?.content || '';
+            if (!piece) continue;
+            answer.content += piece;
+            const now = Date.now();
+            if (activeId === chat.id && responseMessage && now - lastPaintAt >= 80) {
+              responseMessage.textContent = sanitizeModelOutput(answer.content);
+              lastPaintAt = now;
+            }
+            if (now - lastCheckpointAt >= 1800) {
+              saveChats();
+              lastCheckpointAt = now;
+            }
+          }
+          if (activeId === chat.id && responseMessage) {
             responseMessage.textContent = sanitizeModelOutput(answer.content);
-            lastPaintAt = now;
           }
-          // 生成が長引いても、直近の回答を一定間隔で履歴へ退避する。
-          if (now - lastCheckpointAt >= 1800) {
-            saveChats();
-            lastCheckpointAt = now;
-          }
-        }
-        if (activeId === chat.id && responseMessage) {
-          responseMessage.textContent = sanitizeModelOutput(answer.content);
+        };
+
+        try {
+          await runGeneration(engine);
+        } catch (generationError) {
+          // 2B推論中にGPUデバイスが失われた場合、モデルを再初期化せず
+          // 小さい0.8Bへ切り替えて同じ入力を一度だけ再試行する。
+          if (activeModelId !== MODEL_CANDIDATES[0]) throw generationError;
+          setStatus('高性能モデルが推論中に停止しました。軽量モデルを再読み込みしています…');
+          aiEnginePromise = null;
+          answer.content = '';
+          if (responseMessage) responseMessage.textContent = '';
+          const fallbackEngine = await getAIEngine(1);
+          await runGeneration(fallbackEngine);
         }
 
         answer.content = removeConsecutiveRepetition(sanitizeModelOutput(answer.content));
