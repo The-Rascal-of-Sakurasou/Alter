@@ -145,6 +145,17 @@ test('short confirmation continues context only after an assistant question', as
   await page.getByRole('heading', { name: '文脈継続テスト' }).waitFor();
   await context.close();
 });
+test('AI model can be preloaded before the first message', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  const preload = page.locator('#preloadModel');
+  await preload.click();
+  await page.getByText('AIモデルの準備が完了しました。次回から保存データを再利用します。').waitFor();
+  assert.equal(await preload.isDisabled(), true);
+  assert.equal(await preload.innerText(), '準備完了');
+  await context.close();
+});
+
 test('image and video attachments are stored, shown in chat, and restored after reload', async () => {
   const { context, page } = await makePage();
   const pageErrors = [];
