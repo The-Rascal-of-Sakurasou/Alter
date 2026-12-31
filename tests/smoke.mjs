@@ -36,7 +36,7 @@ async function makePage() {
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'gpu', {
       configurable: true,
-      value: { requestAdapter: async () => ({}) }
+      value: { requestAdapter: async () => localStorage.getItem('alter-test-no-adapter') === '1' ? null : ({}) }
     });
   });
   const page = await context.newPage();
@@ -343,5 +343,21 @@ test('shiritori ends immediately when a valid user word ends in ん', async () =
   await prompt.fill('こんにちは');
   await page.locator('#send').click();
   await page.getByText('こんにちは。').waitFor();
+  await context.close();
+});
+
+
+test('WebGPU adapter failure reports actionable diagnostics and can be retried', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.evaluate(() => localStorage.setItem('alter-test-no-adapter', '1'));
+  await page.locator('#preloadModel').click();
+  await page.getByText(/WebGPUアダプターを取得できませんでした/).waitFor();
+  const status = await page.locator('.composer-note').innerText();
+  assert.match(status, /WebGPUアダプターを取得できませんでした/);
+  assert.match(status, /attempts|診断情報/);
+  await page.evaluate(() => localStorage.removeItem('alter-test-no-adapter'));
+  await page.locator('#preloadModel').click();
+  await page.getByText('AIモデルの準備が完了しました。次回から保存データを再利用します。').waitFor();
   await context.close();
 });
