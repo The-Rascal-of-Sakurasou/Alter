@@ -220,7 +220,16 @@
       return aiEnginePromise;
     }
 
-    function getPriorMessages(chat) {
+    // 明示的な指示対象がある場合だけ直前の会話を文脈として渡す。
+    // 独立した質問・話題転換では過去の会話をモデル入力から除外する。
+    function isClearFollowUp(text) {
+      const value = text.trim();
+      return /^(それ|これ|その|この|あれ|前の|先ほどの|さっきの|続き|続けて|続けてください|もう少し|さらに|具体的に|詳しく|なぜ|どうして|それで|では|じゃあ|それなら|上記|先ほど|今の|この件|その件)/.test(value) ||
+        /(それについて|これについて|先ほどの(話|回答|説明|内容)|前の(話|回答|説明|内容)|続き(を|から)|同じ(件|話|内容)|もう一度説明|その理由|この理由)/.test(value);
+    }
+
+    function getPriorMessages(chat, currentText) {
+      if (!isClearFollowUp(currentText)) return [];
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
@@ -300,6 +309,10 @@
           '回答は、ユーザーの最新の入力に使われている言語と同じ言語で行ってください。日本語で入力されたら日本語、英語で入力されたら英語、それ以外の言語でも原則としてその入力言語で回答してください。',
           'ユーザーが回答言語を明示的に指定した場合は、その指定を優先してください。翻訳・言語学習など、依頼内容自体が別の言語での出力を求める場合も、その依頼に従ってください。',
           '会話履歴や検索資料が別の言語で書かれていても、回答言語は原則として最新のユーザー入力に合わせてください。',
+          '回答対象は常に今回の最新ユーザー入力です。過去の話題は、今回の入力に明確な指示語・継続依頼・参照表現があり、回答に必要な場合に限って使ってください。',
+          '今回の入力だけで独立して意味が通る場合、過去の会話を持ち込まず、今回の内容だけに直接回答してください。',
+          '前の話題と今回の話題に明確なつながりがない場合、前の話題には触れず、今回の入力を新しい話題として扱ってください。',
+          'ユーザーの文章をそのまま何度も繰り返さないでください。同じ文・主張・段落を反復せず、必要な内容を一度だけ自然に説明してください。',
           '最優先事項は、ユーザーの入力の意味・意図・文脈を正確に理解して回答することです。',
           '単語の一致や表面的な類似だけで意図を決めつけず、文全体、指示対象、会話の流れを考慮してください。',
           '意味が複数に解釈でき、回答が大きく変わる場合は、必要な点を一つだけ質問してください。',
@@ -311,7 +324,7 @@
           '不要な前置きや長い繰り返しを避け、指定された回答言語で自然かつ明瞭に直接回答してください。'
         ].join('\n')
       };
-      const messagesForModel = [systemMessage, ...getPriorMessages(chat)];
+      const priorMessages = getPriorMessages(chat, currentText);\n      const messagesForModel = [systemMessage, ...priorMessages];
       if (searchData?.results?.length) {
         const evidence = searchData.results.map((item, index) =>
           '[' + (index + 1) + '] ' + item.title + '\nURL: ' + item.url + '\n' + item.content
