@@ -392,9 +392,26 @@
       if (!aiEnginePromise) {
         aiEnginePromise = (async () => {
           setStatus('WebGPUの利用可否を確認しています…');
-          const adapter = await navigator.gpu.requestAdapter();
+          if (!globalThis.isSecureContext) {
+            throw new Error('安全な接続（HTTPS）ではないためWebGPUを利用できません。HTTPSで開き直してください。');
+          }
+          let adapter = null;
+          const adapterErrors = [];
+          // 端末によって既定の電力設定ではアダプターが返らない場合があるため、
+          // 標準設定・省電力・高性能の順に取得を試す。
+          for (const options of [undefined, { powerPreference: 'low-power' }, { powerPreference: 'high-performance' }]) {
+            try {
+              adapter = options
+                ? await navigator.gpu.requestAdapter(options)
+                : await navigator.gpu.requestAdapter();
+              if (adapter) break;
+            } catch (error) {
+              adapterErrors.push(error?.message || String(error));
+            }
+          }
           if (!adapter) {
-            throw new Error('WebGPUアダプターを取得できません。ブラウザー設定またはGPUドライバーが対応しているか確認してください。');
+            const detail = adapterErrors.length ? '（' + adapterErrors.join(' / ') + '）' : '';
+            throw new Error('WebGPUアダプターを取得できませんでした。現在のブラウザーまたは端末でWebGPUが無効、未対応、またはGPUが利用できない状態です。ブラウザーを最新版にし、端末の省電力設定やGPUドライバーを確認してください。' + detail);
           }
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
