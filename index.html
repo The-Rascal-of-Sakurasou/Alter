@@ -421,9 +421,9 @@
       // 閉じタグのない<think>を理由に、回答の残り全体を削除しない。
       // 完全なthinkブロックだけを除去し、孤立したタグはタグ文字列のみ除く。
       return String(text || '')
-        .replace(/<think>[\\s\\S]*?<\\/think>/gi, '')
-        .replace(/<\\/?think>/gi, '')
-        .replace(/^\\s*(assistant|答え)\\s*[:：]\\s*/i, '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/<\/?think>/gi, '')
+        .replace(/^\s*(assistant|答え)\s*[:：]\s*/i, '')
         .trim();
     }
 
