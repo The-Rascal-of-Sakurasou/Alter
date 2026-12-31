@@ -398,8 +398,13 @@
             ...webllm.prebuiltAppConfig,
             cacheBackend: 'cache'
           };
+          let persistentStorage = null;
           if (navigator.storage?.persist) {
-            try { await navigator.storage.persist(); } catch {}
+            try { persistentStorage = await navigator.storage.persist(); } catch {}
+          }
+          if (persistentStorage === false) {
+            // 保存領域の永続化が保証されない環境でも、WebLLMのキャッシュ自体は利用する。
+            setStatus('端末内キャッシュを確認しています…（ブラウザー側で保存領域が整理される場合があります）');
           }
 
           let lastError = null;
@@ -413,13 +418,17 @@
               setStatus('軽量モデルを起動できなかったため、2Bモデルへ切り替えています…');
             }
             let modelCached = false;
+            let cacheCheckSucceeded = false;
             try {
               modelCached = await webllm.hasModelInCache(modelId, appConfig);
+              cacheCheckSucceeded = true;
             } catch {}
-            setStatus(
-              (index === 0 ? '軽量モデル：' : '2Bモデル：') +
-              (modelCached ? '保存済みモデルを起動しています…' : '初回ダウンロード中…')
-            );
+            const cacheLabel = modelCached
+              ? 'ダウンロード済み・端末内データから起動しています…'
+              : cacheCheckSucceeded
+                ? '未保存のモデルデータをダウンロードしています…'
+                : '保存状態を確認できないため、既存データを確認しながら起動しています…';
+            setStatus((index === 0 ? '軽量モデル：' : '2Bモデル：') + cacheLabel);
             try {
               const startedAt = performance.now();
               let lastProgress = -1;
@@ -433,7 +442,8 @@
                     if (percent !== lastProgress) {
                       lastProgress = percent;
                       const elapsed = Math.max(1, Math.round((performance.now() - startedAt) / 1000));
-                      setStatus(prefix + (modelCached ? '保存データを読み込み中 ' : 'ダウンロード中 ') + percent + '%・経過 ' + elapsed + '秒');
+                      const stage = modelCached ? '保存データを読み込み中 ' : cacheCheckSucceeded ? 'ダウンロード中 ' : 'モデルデータを確認中 ';
+                      setStatus(prefix + stage + percent + '%・経過 ' + elapsed + '秒');
                       return;
                     }
                   }
