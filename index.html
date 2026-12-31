@@ -178,7 +178,7 @@
     async function researchInput(input) {
       const query = input.trim();
       const links = searchLinks(query);
-      const looksLikeUrl = /^https?:\\/\\//i.test(query);
+      const looksLikeUrl = /^https?:/i.test(query);
 
       if (looksLikeUrl) {
         try {
