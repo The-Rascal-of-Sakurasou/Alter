@@ -104,8 +104,8 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
 
   await page.getByRole('button', { name: /新しいチャット/ }).click();
   assert.equal(await page.locator('#messages').isHidden(), true);
-  assert.equal(await page.locator('#history button').count(), 1);
-  await page.locator('#history button').first().click();
+  assert.equal(await page.locator('#history button').count(), 2);
+  await page.locator('#history button').nth(1).click();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
 
   await page.reload();
@@ -290,7 +290,7 @@ test('keeps the model loaded across sends and rebuilds the lightweight engine af
   assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
   await page.locator('#prompt').fill('2回目の送信');
   await page.locator('#send').click();
-  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  await page.getByRole('heading', { name: 'テスト回答' }).last().waitFor();
   assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
   await context.close();
 });
