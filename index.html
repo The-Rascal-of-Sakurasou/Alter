@@ -249,7 +249,7 @@
         topic: 'general',
         max_results: 4,
         include_answer: false,
-        include_raw_content: false
+        include_raw_content: true
       });
       const found = Array.isArray(searchData.results) ? searchData.results : [];
       if (!found.length) return { query, results: [], sources: [] };
@@ -258,7 +258,7 @@
       const results = found.slice(0, 4).map(item => ({
         title: item.title || item.url,
         url: item.url,
-        content: (item.content || '').slice(0, 1500),
+        content: (item.raw_content || item.content || '').slice(0, 1600),
         score: item.score
       })).filter(item => item.url && item.content);
       return {
