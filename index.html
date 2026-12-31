@@ -389,7 +389,7 @@
       renderMessages();
       promptBox.value = '';
       promptBox.style.height = 'auto';
-      sendButton.disabled = true;
+      sendButton.disabled = isGenerating;
       sidebar.classList.remove('open');
       promptBox.focus();
     }
@@ -399,7 +399,7 @@
     document.getElementById('closeSidebar').addEventListener('click', () => sidebar.classList.remove('open'));
 
     promptBox.addEventListener('input', () => {
-      sendButton.disabled = isGenerating || !promptBox.value.trim();
+      sendButton.disabled = isGenerating;
       promptBox.style.height = 'auto';
       promptBox.style.height = Math.min(promptBox.scrollHeight, 180) + 'px';
     });
@@ -412,7 +412,7 @@
     document.getElementById('chatForm').addEventListener('submit', async event => {
       event.preventDefault();
       const value = promptBox.value.trim();
-      if (!value || isGenerating || sendButton.disabled) return;
+      if (!value || isGenerating) return;
       isGenerating = true;
 
       let chat = activeChat();
@@ -490,7 +490,7 @@
         saveChats();
         sendButton.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         isGenerating = false;
-        sendButton.disabled = !promptBox.value.trim();
+        sendButton.disabled = false;
       }
     });
 
