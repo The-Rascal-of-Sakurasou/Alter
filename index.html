@@ -77,6 +77,9 @@
     }
     .send:disabled { background: #d7d7d7; cursor: default; }
     .footnote { padding: 0 12px 12px; text-align: center; color: #999; font-size: 11px; }
+    .source-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 9px; font-size: 12px; }
+    .source-links a { color: #555; text-decoration: underline; text-underline-offset: 3px; }
+    .result-label { color: #888; font-size: 11px; margin-bottom: 5px; }
 
     .history-item[aria-current="true"] { color: #222; font-weight: 550; }
     .message { animation: appear .16s ease-out; }
@@ -129,14 +132,14 @@
         <form class="composer" id="chatForm">
           <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
           <div class="composer-actions">
-            <span class="composer-note">簡易応答モード</span>
+            <span class="composer-note">入力内容の調査モード</span>
             <button class="send" id="send" type="submit" aria-label="送信" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </form>
       </div>
-      <div class="footnote">現在は簡易応答モードです。回答の内容や精度は限定されています。</div>
+      <div class="footnote">Wikipediaの公開情報を検索します。検索エンジンで追加確認することもできます。</div>
     </main>
   </div>
   <script>
@@ -163,43 +166,75 @@
     function activeChat() { return chats.find(chat => chat.id === activeId) || null; }
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
 
-    function createLocalReply(input) {
-      const text = input.trim();
-      const normalized = text.toLowerCase();
+    function searchLinks(query) {
+      const q = encodeURIComponent(query);
+      return [
+        { label: 'Googleで検索', url: 'https://www.google.com/search?q=' + q },
+        { label: 'Bingで検索', url: 'https://www.bing.com/search?q=' + q },
+        { label: 'DuckDuckGoで検索', url: 'https://duckduckgo.com/?q=' + q }
+      ];
+    }
 
-      if (/^(こんにちは|こんばんは|おはよう|やあ|こんちゃ|hello|hi)[！!。\s]*$/i.test(text)) {
-        return 'こんにちは。今日はどのようなことを一緒に考えましょうか？';
-      }
-      if (/(ありがとう|ありがと|助かりました|感謝)/.test(text)) {
-        return 'どういたしまして。ほかにも確認したいことがあれば、続けて入力してください。';
-      }
-      if (/(あなたは誰|何者|alterとは|alterについて)/i.test(text)) {
-        return '私はAlterです。現在は会話画面と簡易応答を実装している段階で、本格的なAIモデルにはまだ接続されていません。';
-      }
-      if (/(何ができる|何ができます|できること)/.test(text)) {
-        return '現在はメッセージの送受信と会話履歴の保存を試せます。調査、推論、ファイル解析などの本格的なAI機能は、これから実装する予定です。';
-      }
-      if (/(さようなら|またね|おやすみ)/.test(text)) {
-        return 'また必要になったときに利用してください。';
-      }
-      if (/(\d+)\s*([＋+])\s*(\d+)/.test(text)) {
-        const match = text.match(/(\d+)\s*[＋+]\s*(\d+)/);
-        if (match) return '計算結果は ' + (Number(match[1]) + Number(match[2])) + ' です。';
-      }
-      if (/(\d+)\s*([－−-])\s*(\d+)/.test(text)) {
-        const match = text.match(/(\d+)\s*[－−-]\s*(\d+)/);
-        if (match) return '計算結果は ' + (Number(match[1]) - Number(match[2])) + ' です。';
-      }
-      if (/(\d+)\s*([×*])\s*(\d+)/.test(text)) {
-        const match = text.match(/(\d+)\s*[×*]\s*(\d+)/);
-        if (match) return '計算結果は ' + (Number(match[1]) * Number(match[2])) + ' です。';
+    async function researchInput(input) {
+      const query = input.trim();
+      const links = searchLinks(query);
+      const looksLikeUrl = /^https?:\\/\\//i.test(query);
+
+      if (looksLikeUrl) {
+        try {
+          const url = new URL(query);
+          return {
+            content: '入力されたものはURLです。ドメインは「' + url.hostname + '」です。\n\nこの静的サイトから任意のWebページ本文を安全かつ確実に取得する機能はまだありません。ページの内容を調べるには、検索結果やページ本文の取得機能を追加する必要があります。',
+            sources: [{ label: 'GoogleでURLを検索', url: 'https://www.google.com/search?q=' + encodeURIComponent(query) }, ...links.slice(1)],
+            kind: 'URL'
+          };
+        } catch {}
       }
 
-      const shortText = text.length > 90 ? text.slice(0, 90) + '…' : text;
-      if (/[？?]$/.test(text) || /^(なぜ|どうして|何|いつ|どこ|誰|どのように|どうやって)/.test(text)) {
-        return '「' + shortText + '」についての質問ですね。\n\n現在の簡易応答モードでは、内容を十分に調査・推論して正確に答えることはまだできません。本格的なAIモデルと検索機能を接続する段階で、この質問に根拠を添えて回答できるようにします。';
+      const endpoint = 'https://ja.wikipedia.org/w/rest.php/v1/search/page?q=' + encodeURIComponent(query) + '&limit=5';
+      try {
+        const response = await fetch(endpoint, { headers: { 'Accept': 'application/json' } });
+        if (!response.ok) throw new Error('Wikipedia検索に失敗しました (' + response.status + ')');
+        const data = await response.json();
+        const pages = Array.isArray(data.pages) ? data.pages : [];
+        if (!pages.length) {
+          return {
+            content: '入力内容「' + query + '」に一致する日本語Wikipediaの記事は見つかりませんでした。\n\n入力が固有名詞・略称・新しい情報・文章そのものの場合、Wikipediaに記事がない可能性があります。別の表記でも検索してみてください。',
+            sources: links,
+            kind: '該当記事なし'
+          };
+        }
+
+        const best = pages[0];
+        let summary = '';
+        let summaryUrl = 'https://ja.wikipedia.org/wiki/' + encodeURIComponent(best.key || best.title);
+        try {
+          const summaryResponse = await fetch('https://ja.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(best.key || best.title), { headers: { 'Accept': 'application/json' } });
+          if (summaryResponse.ok) {
+            const summaryData = await summaryResponse.json();
+            summary = summaryData.extract || '';
+            if (summaryData.content_urls?.desktop?.page) summaryUrl = summaryData.content_urls.desktop.page;
+          }
+        } catch {}
+
+        const description = best.description ? '分類・説明：' + best.description + '\n\n' : '';
+        const explanation = summary || best.excerpt?.replace(/<[^>]*>/g, '') || '記事の概要を取得できませんでした。検索候補から確認してください。';
+        const candidates = pages.slice(1, 5).map(page => ({
+          label: page.title + (page.description ? ' — ' + page.description : ''),
+          url: 'https://ja.wikipedia.org/wiki/' + encodeURIComponent(page.key || page.title)
+        }));
+        return {
+          content: '入力内容「' + query + '」について調べました。\n\n最も関連性が高い候補：' + best.title + '\n' + description + explanation + '\n\nこれはWikipediaの記載をもとにした概要です。入力の意図と検索結果が一致しているか、出典ページで確認してください。',
+          sources: [{ label: 'Wikipedia：' + best.title, url: summaryUrl }, ...candidates, ...links],
+          kind: best.description || 'Wikipedia記事'
+        };
+      } catch (error) {
+        return {
+          content: '入力内容「' + query + '」を受け取りましたが、情報検索に失敗しました。\n\n通信環境、検索サービスの応答、アクセス制限などが原因の可能性があります。検索エンジンで直接確認してください。\n\n詳細：' + (error?.message || '不明なエラー'),
+          sources: links,
+          kind: '検索エラー'
+        };
       }
-      return '「' + shortText + '」という内容を受け取りました。\n\n現時点では本格的なAIモデルに接続されていないため、内容を深く理解した返答はできません。会話画面の動作確認用として、メッセージを受け取りました。';
     }
 
     function renderMessages() {
@@ -210,6 +245,19 @@
         node.className = 'message ' + (item.role === 'user' ? 'user' : 'assistant');
         node.textContent = item.content;
         messages.appendChild(node);
+        if (Array.isArray(item.sources) && item.sources.length) {
+          const sourceBox = document.createElement('div');
+          sourceBox.className = 'source-links';
+          item.sources.forEach(source => {
+            const link = document.createElement('a');
+            link.href = source.url;
+            link.textContent = source.label;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            sourceBox.appendChild(link);
+          });
+          messages.appendChild(sourceBox);
+        }
       });
       const hasMessages = !!chat?.messages?.length;
       welcome.hidden = hasMessages;
@@ -263,10 +311,10 @@
         document.getElementById('chatForm').requestSubmit();
       }
     });
-    document.getElementById('chatForm').addEventListener('submit', event => {
+    document.getElementById('chatForm').addEventListener('submit', async event => {
       event.preventDefault();
       const value = promptBox.value.trim();
-      if (!value) return;
+      if (!value || sendButton.disabled) return;
       let chat = activeChat();
       if (!chat) {
         chat = { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), title: '新しいチャット', messages: [] };
@@ -275,17 +323,24 @@
       }
       chat.messages.push({ role: 'user', content: value });
       if (chat.messages.length === 1) chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
-      const reply = createLocalReply(value);
-      chat.messages.push({ role: 'assistant', content: reply });
-      saveChats();
-      renderMessages();
       promptBox.value = '';
       promptBox.style.height = 'auto';
       sendButton.disabled = true;
-      setStatus('簡易応答モード');
+      sendButton.textContent = '…';
+      setStatus('情報を検索しています…');
+      renderMessages();
+      saveChats();
+
+      const result = await researchInput(value);
+      chat.messages.push({ role: 'assistant', content: result.content, sources: result.sources, kind: result.kind });
+      saveChats();
+      renderMessages();
+      sendButton.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      setStatus('情報検索モード');
     });
 
     if (!activeId) activeId = null;
+    setStatus('入力内容の調査モード');
     renderMessages();
   </script>
 </body>
