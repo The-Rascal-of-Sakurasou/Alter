@@ -304,3 +304,44 @@ test('short self-identification is answered briefly without invoking model-gener
   assert.equal(await page.locator('.message.assistant').last().innerText(), 'そうなんですね。');
   await context.close();
 });
+
+
+test('shiritori rejects unknown words and only plays validated non-losing words', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  const prompt = page.locator('#prompt');
+  await prompt.fill('しりとりしよう');
+  await page.locator('#send').click();
+  await page.getByText(/次は「ご」から始まる言葉/).waitFor();
+
+  await prompt.fill('ごあ');
+  await page.locator('#send').click();
+  await page.getByText('その言葉は登録済みの語彙で確認できません。実在する別の言葉を入力してください。').waitFor();
+
+  await prompt.fill('ごりら');
+  await page.locator('#send').click();
+  await page.getByText(/私の言葉は「らっぱ」です|私の言葉は「らくだ」です|私の言葉は「らじお」です|私の言葉は「らいおん」です/).waitFor();
+
+  const answer = await page.locator('.message.assistant .message-content').last().innerText();
+  assert.match(answer, /私の言葉は「ら/);
+  assert.doesNotMatch(answer, /私の言葉は「[^」]*ん」/);
+  await context.close();
+});
+
+test('shiritori ends immediately when a valid user word ends in ん', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  const prompt = page.locator('#prompt');
+  await prompt.fill('しりとりしよう');
+  await page.locator('#send').click();
+  await page.getByText(/次は「ご」から始まる言葉/).waitFor();
+
+  await prompt.fill('ごはん');
+  await page.locator('#send').click();
+  await page.getByText('「ごはん」ですね。「ん」で終わったので、あなたの負けです。ゲームを終了しました。').waitFor();
+
+  await prompt.fill('こんにちは');
+  await page.locator('#send').click();
+  await page.getByText('こんにちは。').waitFor();
+  await context.close();
+});
