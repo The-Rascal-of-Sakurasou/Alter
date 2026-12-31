@@ -346,6 +346,14 @@
 
     // 生成AIが同じ文や段落を連続して出力した場合に、表示・保存前に重複を整理する。
     // 意味の異なる文や、離れた位置にある同じ表現は削除しない。
+    function sanitizeModelOutput(text) {
+      return String(text || '')
+        .replace(/<think>[\\s\\S]*?<\\/think>/gi, '')
+        .replace(/<\\/?think>/gi, '')
+        .replace(/^\\s*(assistant|答え)\\s*[:：]\\s*/i, '')
+        .trim();
+    }
+
     function removeConsecutiveRepetition(text) {
       const paragraphs = String(text || '').split(/(\n{2,})/);
       const cleaned = [];
@@ -522,6 +530,10 @@
           searchError = '検索結果が見つかりませんでした。';
         }
 
+        // WebLLM内部に残る前回の生成状態を毎回リセットする。
+        // 必要な会話履歴はmessagesに明示的に渡すため、これで文脈は失われない。
+        await engine.resetChat();
+
         setStatus(searchData?.results?.length ? '検索資料を確認して回答を生成しています…' : '回答を生成しています…');
         const stream = await engine.chat.completions.create({
           messages: buildConversationMessages(chat, value, searchData, searchError),
@@ -543,7 +555,7 @@
           }
         }
 
-        answer.content = removeConsecutiveRepetition(answer.content);
+        answer.content = removeConsecutiveRepetition(sanitizeModelOutput(answer.content));
 
         if (!answer.content.trim()) {
           answer.content = 'AIモデルから回答を取得できませんでした。もう一度お試しください。';
