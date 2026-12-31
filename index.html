@@ -132,7 +132,7 @@
         <form class="composer" id="chatForm">
           <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
           <div class="composer-actions">
-            <span class="composer-note">初回のみAIモデルを読み込みます</span>
+            <span class="composer-note">初回にモデルを保存し、次回から再利用します</span>
             <button class="send" id="send" type="submit" aria-label="送信" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -186,9 +186,24 @@
         aiEnginePromise = (async () => {
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+          // モデル本体はCache APIに保存し、次回以降の再ダウンロードを避ける。
+          const appConfig = {
+            ...webllm.prebuiltAppConfig,
+            cacheBackend: 'cache'
+          };
+          // ブラウザーに可能な範囲でサイトデータの保持を依頼する。
+          if (navigator.storage?.persist) {
+            try { await navigator.storage.persist(); } catch {}
+          }
+          let modelCached = false;
+          try {
+            modelCached = await webllm.hasModelInCache(MODEL_ID, appConfig);
+          } catch {}
+          setStatus(modelCached ? '保存済みAIモデルを起動しています…' : 'AIモデルを初回ダウンロードしています…');
           return await webllm.CreateMLCEngine(MODEL_ID, {
+            appConfig,
             initProgressCallback: progress => {
-              const message = progress?.text || 'AIモデルを読み込んでいます…';
+              const message = progress?.text || (modelCached ? '保存済みAIモデルを読み込んでいます…' : 'AIモデルをダウンロードしています…');
               setStatus(message);
             }
           });
