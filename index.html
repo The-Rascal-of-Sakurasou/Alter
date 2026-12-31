@@ -380,6 +380,11 @@
     let activeModelId = MODEL_CANDIDATES[0];
     let aiEnginePromise = null;
 
+    function isGpuLifecycleError(error) {
+      const detail = error?.message || String(error);
+      return /already been disposed|object.*disposed|device.?lost|device was lost|GPUDevice.*lost|GPU.*context.*lost|WebGPU.*(?:lost|切断|破棄)|device.*(?:destroyed|lost)|context lost/i.test(detail);
+    }
+
     async function getAIEngine(startIndex = 0) {
       if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') {
         throw new Error('このブラウザーではWebGPUを利用できません。WebGPU対応ブラウザーが必要です。');
@@ -459,6 +464,8 @@
               return engine;
             } catch (error) {
               lastError = error;
+              // GPU自体が失われた場合は、より大きなモデルへ切り替えず初期化を中断する。
+              if (isGpuLifecycleError(error)) throw error;
               if (index === 0) {
                 setStatus('0.8Bモデルの起動に失敗しました。2Bモデルを試しています…');
               }
@@ -1168,12 +1175,12 @@
         try {
           await runGeneration(engine);
         } catch (generationError) {
-          const detail = generationError?.message || String(generationError);
-          const disposed = /already been disposed|device lost|device was lost|GPUDevice.*lost|device.*destroyed/i.test(detail);
+          const disposed = isGpuLifecycleError(generationError);
           // WebLLMのGPUオブジェクトが破棄された場合、2Bへ大型化せず軽量モデルを新しいエンジンで再初期化する。
           // 再試行は1回だけ。部分回答は残し、続きから生成する。
           if (disposed) {
             setStatus('GPU接続が切れました。AIエンジンを再初期化しています…');
+            // 失効したPromiseを破棄し、新しいエンジンを1回だけ作り直す。
             aiEnginePromise = null;
             const recoveredEngine = await getAIEngine(0);
             await runGeneration(recoveredEngine, !!answer.content.trim());
