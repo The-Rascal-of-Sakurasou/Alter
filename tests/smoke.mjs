@@ -101,6 +101,21 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
 
   await page.reload();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+
+  // モバイル幅でも入力欄と会話領域が画面幅からはみ出さないことを確認。
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileBounds = await page.locator('.composer-wrap').boundingBox();
+  assert.ok(mobileBounds && mobileBounds.x >= 0 && mobileBounds.x + mobileBounds.width <= 390);
+
+  // Enter送信を3回行い、送信ロックが解除されることを確認。
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: /新しいチャット/ }).click();
+    await prompt.fill('Enter送信テスト ' + (i + 1));
+    await prompt.press('Enter');
+    await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+    await page.locator('#send').waitFor();
+  }
+
   assert.deepEqual(pageErrors, []);
   await context.close();
 });
