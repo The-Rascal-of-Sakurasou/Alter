@@ -247,24 +247,24 @@
         query,
         search_depth: 'basic',
         topic: 'general',
-        max_results: 4,
+        max_results: 3,
         include_answer: false,
-        include_raw_content: true
+        include_raw_content: false
       });
       const found = Array.isArray(searchData.results) ? searchData.results : [];
       if (!found.length) return { query, results: [], sources: [] };
 
-      // まず検索スニペットだけを使い、追加のExtract通信と待ち時間を省く。
-      const results = found.slice(0, 4).map(item => ({
+      // 軽量な検索スニペットを使い、本文抽出の追加通信を省く。
+      const results = found.slice(0, 3).map(item => ({
         title: item.title || item.url,
         url: item.url,
-        content: (item.raw_content || item.content || '').slice(0, 1600),
+        content: (item.content || '').slice(0, 1200),
         score: item.score
       })).filter(item => item.url && item.content);
       return {
         query,
         results,
-        sources: found.slice(0, 5).filter(item => item.url).map(item => ({
+        sources: found.slice(0, 3).filter(item => item.url).map(item => ({
           label: item.title || new URL(item.url).hostname,
           url: item.url
         }))
@@ -314,6 +314,12 @@
         node.className = 'message ' + (item.role === 'user' ? 'user' : 'assistant');
         node.textContent = item.content;
         messages.appendChild(node);
+        if (item.searchWarning) {
+          const warning = document.createElement('div');
+          warning.className = 'result-label';
+          warning.textContent = 'Web検索の注意：' + item.searchWarning;
+          messages.appendChild(warning);
+        }
         if (Array.isArray(item.sources) && item.sources.length) {
           const sourceHeading = document.createElement('div');
           sourceHeading.className = 'result-label';
