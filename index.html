@@ -395,6 +395,20 @@
       };
     }
 
+    // 短い自己紹介・断定文は、小型モデルに長い背景説明を捏造させず自然な相づちで返す。
+    // 質問・依頼・検索指示が含まれる文は対象外とし、通常の生成AIへ渡す。
+    function getSimpleConversationalReply(text) {
+      const value = String(text || '').trim();
+      if (!value || value.length > 48) return null;
+      if (/[?？]/u.test(value)) return null;
+      if (/(して|ください|教えて|説明|解説|調べ|検索|比較|作って|考えて|知りたい|とは|なぜ|どうして|どれ|いつ|どこ|誰|何)/u.test(value)) return null;
+      if (/^(こんにちは|こんばんは|おはようございます|おはよう|こんちゃ)[。！!]?$/u.test(value)) return 'こんにちは。';
+      if (/^(ありがとう|ありがとうございます|ありがと)[！!。]?$/u.test(value)) return 'どういたしまして。';
+      if (/^(はい|うん|そうです|そうだよ|そうですね)[。！!]?$/u.test(value)) return 'はい。';
+      if (/^(?:はい、?)?[\\p{L}\\p{N}ー・_]{1,32}(?:です|でございます|だよ|だね)[。！!]?$/u.test(value)) return 'そうなんですね。';
+      return null;
+    }
+
     function buildConversationMessages(chat, currentText, searchData = null, searchError = '') {
       const systemMessage = {
         role: 'system',
@@ -742,6 +756,16 @@
         updateSendButton();
         renderMessages();
         saveChats();
+
+        // 単純な自己紹介・短い会話文はモデルの知識生成に回さず、誤った由来や作品設定の捏造を防ぐ。
+        const simpleReply = getSimpleConversationalReply(value);
+        if (simpleReply) {
+          answer.content = simpleReply;
+          answer.sources = [];
+          renderMessages();
+          setStatus('短い会話への応答');
+          return;
+        }
 
         const searchQuery = getSearchQuery(value);
         let searchData = null;
