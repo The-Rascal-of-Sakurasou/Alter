@@ -43,26 +43,17 @@ async function makePage() {
   await page.route('https://esm.run/@mlc-ai/web-llm', route => route.fulfill({
     status: 200,
     contentType: 'application/javascript',
-    body: String.raw\`
-      export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };
-      export async function hasModelInCache() { return true; }
-      export async function CreateMLCEngine() {
-        return {
-          resetChat: async () => {},
-          chat: { completions: { create: async ({ messages }) => {
-            const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';
-            const body = user.includes('search') || user.includes('検索')
-              ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)'
-              : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';
-            return { async *[Symbol.asyncIterator]() {
-              for (const part of [body.slice(0, 18), body.slice(18)]) {
-                yield { choices: [{ delta: { content: part } }] };
-              }
-            }};
-          }}}
-        };
-      }
-    \`
+    body: [
+      "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
+      "export async function hasModelInCache() { return true; }",
+      "export async function CreateMLCEngine() {",
+      "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
+      "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
+      "    const body = user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
+      "    return { async *[Symbol.asyncIterator]() { for (const part of [body.slice(0, 18), body.slice(18)]) yield { choices: [{ delta: { content: part } }] }; } };",
+      "  }}}};",
+      "}"
+    ].join('\\n')
   }));
   await page.route('https://api.tavily.com/**', route => route.fulfill({
     status: 200,
