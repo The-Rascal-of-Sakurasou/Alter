@@ -208,10 +208,10 @@ test('project documentation links resolve to existing files or valid HTTPS URLs'
     for (const match of content.matchAll(/\]\(([^)]+)\)/g)) {
       const target = match[1].trim();
       if (/^https:\/\//i.test(target)) {
-        assert.doesNotThrow(() => new URL(target), \`\${doc}: \${target}\`);
+        assert.doesNotThrow(() => new URL(target), `${doc}: ${target}`);
       } else if (!/^(mailto:|#)/i.test(target)) {
         const localPath = target.split('#')[0].split('?')[0];
-        assert.ok(fs.existsSync(path.resolve(root, path.dirname(doc), localPath)), \`\${doc}: missing \${target}\`);
+        assert.ok(fs.existsSync(path.resolve(root, path.dirname(doc), localPath)), `${doc}: missing ${target}`);
       }
     }
   }
