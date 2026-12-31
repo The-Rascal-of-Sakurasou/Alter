@@ -43,6 +43,7 @@ async function makePage() {
   await page.route('https://esm.run/@mlc-ai/web-llm', route => route.fulfill({
     status: 200,
     contentType: 'application/javascript',
+    headers: { 'access-control-allow-origin': '*' },
     body: [
       "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
       "export async function hasModelInCache() { return true; }",
@@ -58,6 +59,7 @@ async function makePage() {
   await page.route('https://api.tavily.com/**', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
     body: JSON.stringify({
       results: [{
         title: 'Mock official source',
