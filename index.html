@@ -1168,14 +1168,25 @@
         try {
           await runGeneration(engine);
         } catch (generationError) {
-          // 軽量モデルの推論中にGPUデバイスが失われた場合、2Bモデルへ切り替えて一度だけ再試行する。
-          if (activeModelId !== MODEL_CANDIDATES[0]) throw generationError;
-          setStatus('軽量モデルが推論中に停止しました。2Bモデルへ切り替えています…');
-          aiEnginePromise = null;
-          // すでに生成できた文章は破棄せず、2Bモデルに続きを依頼する。
-          if (responseMessage) responseMessage.textContent = sanitizeModelOutput(answer.content);
-          const fallbackEngine = await getAIEngine(1);
-          await runGeneration(fallbackEngine, !!answer.content.trim());
+          const detail = generationError?.message || String(generationError);
+          const disposed = /already been disposed|device lost|device was lost|GPUDevice.*lost|device.*destroyed/i.test(detail);
+          // WebLLMのGPUオブジェクトが破棄された場合、2Bへ大型化せず軽量モデルを新しいエンジンで再初期化する。
+          // 再試行は1回だけ。部分回答は残し、続きから生成する。
+          if (disposed) {
+            setStatus('GPU接続が切れました。AIエンジンを再初期化しています…');
+            aiEnginePromise = null;
+            const recoveredEngine = await getAIEngine(0);
+            await runGeneration(recoveredEngine, !!answer.content.trim());
+          } else if (activeModelId === MODEL_CANDIDATES[0]) {
+            // 軽量モデルの通常エラーに限り、従来どおり2Bモデルを一度だけ試す。
+            setStatus('軽量モデルでエラーが発生しました。2Bモデルへ切り替えています…');
+            aiEnginePromise = null;
+            if (responseMessage) responseMessage.textContent = sanitizeModelOutput(answer.content);
+            const fallbackEngine = await getAIEngine(1);
+            await runGeneration(fallbackEngine, !!answer.content.trim());
+          } else {
+            throw generationError;
+          }
         }
 
         answer.content = removeConsecutiveRepetition(sanitizeModelOutput(answer.content));
