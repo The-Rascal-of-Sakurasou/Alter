@@ -203,10 +203,19 @@
     const history = document.getElementById('history');
     const sidebar = document.getElementById('sidebar');
     const STORAGE_KEY = 'alter-chat-history-v1';
+    const ACTIVE_CHAT_KEY = 'alter-active-chat-v1';
     const MAX_SAVED_CHATS = 20;
     const MAX_MESSAGES_PER_CHAT = 40;
     let chats = loadChats();
-    let activeId = chats[0]?.id ?? null;
+    function loadActiveChatId() {
+      try {
+        const savedId = localStorage.getItem(ACTIVE_CHAT_KEY);
+        return chats.some(chat => chat.id === savedId) ? savedId : (chats[0]?.id ?? null);
+      } catch {
+        return chats[0]?.id ?? null;
+      }
+    }
+    let activeId = loadActiveChatId();
     let isGenerating = false;
     let pendingFiles = [];
     const mediaObjectUrls = new Map();
@@ -325,6 +334,7 @@
       chats.forEach(chat => { chat.messages = (chat.messages || []).slice(-MAX_MESSAGES_PER_CHAT); });
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+        if (activeId) localStorage.setItem(ACTIVE_CHAT_KEY, activeId);
         return true;
       } catch {
         // 容量不足時は現在のチャットを優先し、古いチャットから整理する。
@@ -1061,6 +1071,7 @@
         if (chat.id === activeId) button.style.background = '#eaeaea';
         button.addEventListener('click', () => {
           activeId = chat.id;
+          try { localStorage.setItem(ACTIVE_CHAT_KEY, activeId); } catch {}
           renderMessages();
           sidebar.classList.remove('open');
         });
