@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Alter">
+  <title>Alter</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #202124;
+      background: #fff;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --line: #e9e9e9;
+      --muted: #777;
+      --sidebar: #f7f7f7;
+      --hover: #ededed;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    button, textarea { font: inherit; }
+    button { color: inherit; }
+    .app { min-height: 100vh; display: flex; }
+    .sidebar {
+      width: 260px; flex: 0 0 260px; background: var(--sidebar);
+      border-right: 1px solid var(--line); display: flex; flex-direction: column;
+      padding: 16px 12px; transition: width .2s ease, flex-basis .2s ease;
+    }
+    .sidebar-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 22px; }
+    .brand { font-size: 19px; font-weight: 650; letter-spacing: -.6px; }
+    .icon-button {
+      width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent;
+      display: inline-grid; place-items: center; cursor: pointer; color: #555;
+    }
+    .icon-button:hover, .new-chat:hover, .history-item:hover { background: var(--hover); }
+    .new-chat {
+      display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+      border: 1px solid #e2e2e2; border-radius: 10px; background: #fff; cursor: pointer;
+      text-align: left; font-size: 14px;
+    }
+    .section-label { margin: 26px 8px 9px; color: #888; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+    .history { overflow-y: auto; }
+    .history-item {
+      display: block; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+      background: transparent; text-align: left; font-size: 13px; color: #555;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+    }
+    .sidebar-bottom { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+    .profile { display: flex; align-items: center; gap: 10px; padding: 8px; font-size: 13px; color: #555; }
+    .avatar { width: 29px; height: 29px; border-radius: 50%; background: #e5e5e5; display: grid; place-items: center; font-size: 12px; }
+    .main { min-width: 0; flex: 1; display: flex; flex-direction: column; min-height: 100vh; }
+    .topbar { height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; }
+    .topbar-title { font-size: 14px; font-weight: 550; }
+    .status { color: #888; font-size: 12px; }
+    .conversation { flex: 1; width: min(760px, calc(100% - 40px)); margin: 0 auto; display: flex; flex-direction: column; }
+    .welcome { margin: auto 0; padding: 70px 0 120px; text-align: center; }
+    .welcome h1 { margin: 0 0 12px; font-size: clamp(25px, 4vw, 34px); font-weight: 560; letter-spacing: -1.2px; }
+    .welcome p { margin: 0; color: #777; font-size: 14px; }
+    .messages { padding: 32px 0 18px; display: flex; flex-direction: column; gap: 22px; }
+    .message { max-width: 86%; font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message.user { align-self: flex-end; padding: 11px 16px; background: #f2f2f2; border-radius: 18px; }
+    .message.assistant { align-self: flex-start; color: #555; }
+    .composer-wrap { width: min(760px, calc(100% - 40px)); margin: 0 auto; padding: 12px 0 20px; }
+    .composer { border: 1px solid #dedede; border-radius: 17px; padding: 12px 12px 9px 16px; box-shadow: 0 2px 9px rgba(0,0,0,.035); }
+    .composer:focus-within { border-color: #bdbdbd; }
+    textarea { display: block; width: 100%; min-height: 44px; max-height: 180px; resize: none; border: 0; outline: 0; padding: 5px 0; background: transparent; font-size: 15px; line-height: 1.5; }
+    textarea::placeholder { color: #999; }
+    .composer-actions { display: flex; align-items: center; justify-content: space-between; }
+    .composer-note { color: #999; font-size: 11px; }
+    .send {
+      width: 34px; height: 34px; border: 0; border-radius: 50%; background: #202124; color: #fff;
+      display: grid; place-items: center; cursor: pointer;
+    }
+    .send:disabled { background: #d7d7d7; cursor: default; }
+    .footnote { padding: 0 12px 12px; text-align: center; color: #999; font-size: 11px; }
+    .mobile-brand { display: none; }
+    @media (max-width: 700px) {
+      .sidebar { position: fixed; z-index: 5; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform .2s ease; box-shadow: 8px 0 24px rgba(0,0,0,.08); }
+      .sidebar.open { transform: translateX(0); }
+      .topbar { padding: 0 12px; }
+      .mobile-brand { display: inline; margin-left: 8px; font-size: 16px; font-weight: 650; }
+      .top-left { display: flex; align-items: center; }
+      .conversation, .composer-wrap { width: calc(100% - 28px); }
+      .welcome { padding-bottom: 90px; }
+      .status { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="サイドバー">
+      <div class="sidebar-top">
+        <div class="brand">Alter</div>
+        <button class="icon-button" id="closeSidebar" aria-label="サイドバーを閉じる">‹</button>
+      </div>
+      <button class="new-chat" id="newChat"><span aria-hidden="true">＋</span> 新しいチャット</button>
+      <div class="section-label">最近</div>
+      <div class="history" id="history"></div>
+      <div class="sidebar-bottom">
+        <div class="profile"><div class="avatar">U</div><span>ゲスト</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="top-left">
+          <button class="icon-button" id="openSidebar" aria-label="サイドバーを開く">☰</button>
+          <span class="mobile-brand">Alter</span>
+          <span class="topbar-title" style="margin-left:12px">チャット</span>
+        </div>
+        <span class="status">プレビュー版</span>
+      </header>
+      <section class="conversation" aria-live="polite">
+        <div class="welcome" id="welcome">
+          <h1>何をお手伝いしましょうか？</h1>
+          <p>Alter</p>
+        </div>
+        <div class="messages" id="messages" hidden></div>
+      </section>
+      <div class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
+          <div class="composer-actions">
+            <span class="composer-note">AI機能はまだ接続されていません</span>
+            <button class="send" id="send" type="submit" aria-label="送信" disabled>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </form>
+      </div>
+      <div class="footnote">Alterは開発中です。現在、AIによる回答は行いません。</div>
+    </main>
+  </div>
+  <script>
+    const promptBox = document.getElementById('prompt');
+    const sendButton = document.getElementById('send');
+    const messages = document.getElementById('messages');
+    const welcome = document.getElementById('welcome');
+    const history = document.getElementById('history');
+    const sidebar = document.getElementById('sidebar');
+    let chats = [];
+    let activeChat = [];
+
+    function renderMessages() {
+      messages.replaceChildren();
+      activeChat.forEach((item) => {
+        const node = document.createElement('div');
+        node.className = 'message user';
+        node.textContent = item;
+        messages.appendChild(node);
+      });
+      const hasMessages = activeChat.length > 0;
+      welcome.hidden = hasMessages;
+      messages.hidden = !hasMessages;
+    }
+
+    function renderHistory() {
+      history.replaceChildren();
+      chats.forEach((chat, index) => {
+        const button = document.createElement('button');
+        button.className = 'history-item';
+        button.textContent = chat[0] || '新しいチャット';
+        button.addEventListener('click', () => {
+          activeChat = [...chat];
+          renderMessages();
+          sidebar.classList.remove('open');
+        });
+        history.appendChild(button);
+      });
+    }
+
+    function newChat() {
+      if (activeChat.length) chats.unshift([...activeChat]);
+      activeChat = [];
+      renderMessages();
+      renderHistory();
+      promptBox.value = '';
+      sendButton.disabled = true;
+      sidebar.classList.remove('open');
+      promptBox.focus();
+    }
+
+    document.getElementById('newChat').addEventListener('click', newChat);
+    document.getElementById('openSidebar').addEventListener('click', () => sidebar.classList.add('open'));
+    document.getElementById('closeSidebar').addEventListener('click', () => sidebar.classList.remove('open'));
+    promptBox.addEventListener('input', () => {
+      sendButton.disabled = !promptBox.value.trim();
+      promptBox.style.height = 'auto';
+      promptBox.style.height = Math.min(promptBox.scrollHeight, 180) + 'px';
+    });
+    promptBox.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        document.getElementById('chatForm').requestSubmit();
+      }
+    });
+    document.getElementById('chatForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = promptBox.value.trim();
+      if (!value) return;
+      activeChat.push(value);
+      renderMessages();
+      promptBox.value = '';
+      promptBox.style.height = 'auto';
+      sendButton.disabled = true;
+      renderHistory();
+    });
+    renderMessages();
+  </script>
+</body>
+</html>
