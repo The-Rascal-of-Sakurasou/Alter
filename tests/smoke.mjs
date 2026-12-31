@@ -45,9 +45,10 @@ async function makePage() {
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
     body: [
-      "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
+      "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-2B-q4f16_1-MLC' }, { model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
       "export async function hasModelInCache() { return true; }",
-      "export async function CreateMLCEngine() {",
+      "export async function CreateMLCEngine(modelId) {",
+      "  if (modelId === 'Qwen3.5-2B-q4f16_1-MLC' && localStorage.getItem('alter-test-fail-2b') === '1') throw new Error('mock 2B initialization failure');",
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
       "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
@@ -208,5 +209,16 @@ test('short statements are not turned into unsolicited role or intent analysis',
   await page.getByText('そうなんですね。').waitFor();
   const answer = await page.locator('.message.assistant .message-content').innerText();
   assert.equal(answer, 'そうなんですね。');
+  await context.close();
+});
+
+test('2B is preferred and falls back to 0.8B when initialization fails', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.evaluate(() => localStorage.setItem('alter-test-fail-2b', '1'));
+  await page.locator('#prompt').fill('フォールバック確認');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
   await context.close();
 });
