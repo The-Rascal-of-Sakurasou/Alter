@@ -433,9 +433,9 @@
               attempts: adapterAttempts
             };
             throw new Error(
-              'WebGPUアダプターを取得できませんでした。診断情報：\\n' +
+              'WebGPUアダプターを取得できませんでした。診断情報：\n' +
               JSON.stringify(diagnostic, null, 2) +
-              '\\nこの情報で「API非対応」「GPUによる拒否」「一時的な取得失敗」を切り分けられます。'
+              '\nこの情報で「API非対応」「GPUによる拒否」「一時的な取得失敗」を切り分けられます。'
             );
           }
           setStatus('AIエンジンを準備しています…');
