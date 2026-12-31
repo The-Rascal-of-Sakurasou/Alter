@@ -1,2 +1,33 @@
 # Alter
-An intelligent, evolving AI platform built to explore knowledge, solve complex problems, and empower human creativity.
+
+Alterは、分野を限定しない日本語対応AIプラットフォームの開発プロジェクトです。
+
+## 開発方針
+
+- 開発・運用費用0円を目標とする。
+- ChatGPT、Gemini、Claudeを機能・品質・UXの研究対象とする。
+- 特定のモデルやサービスに過度に依存しない構成を目指す。
+- 正確性、自然な会話、速度、使いやすさ、安全性を重視する。
+- 不確かな情報を断定せず、根拠を確認できる設計にする。
+
+## 現在の状態
+
+現在は静的なチャット試作段階です。チャット画面、簡易応答、ブラウザー内の会話履歴保存を実装していますが、実際の生成AIモデルにはまだ接続されていません。したがって、現段階の簡易応答は生成AIによる推論ではありません。
+
+## 開発資料
+
+| 資料 | 内容 |
+|---|---|
+| [開発計画・進捗管理](docs/development-plan.md) | フェーズ、作業項目、完了条件 |
+| [アーキテクチャ](docs/architecture.md) | システム構成と技術方針 |
+| [AI開発方針](docs/ai-development.md) | モデル、RAG、ツール等の開発方針 |
+| [モデル評価](docs/model-evaluation.md) | モデルと推論ランタイムの比較 |
+| [総合事前調査](docs/research-master.md) | 競合、検索、データ、セキュリティ等の調査 |
+
+## サイト
+
+https://the-rascal-of-sakurasou.github.io/Alter/
+
+## 注意
+
+無料プランや公開モデルには、利用上限、ライセンス、端末性能等の制約があります。0円運用は目標であり、無制限の利用や将来にわたる無料提供を保証するものではありません。
