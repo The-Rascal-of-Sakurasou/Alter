@@ -51,7 +51,9 @@ async function makePage() {
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
       "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
-      "    const body = user.startsWith('長文テスト') ? Array.from({ length: 260 }, (_, i) => '段落' + i + '：長い回答が途中で消えず、最後まで保存されることを確認します。').join('\\n\\n') : user === 'thinkタグ確認' ? '<think>内部タグが閉じていなくても回答本文は残ります。' : user === 'お願いします' && hasPriorAssistant ? '## 文脈継続テスト\\n\\n直前の依頼を引き継ぎました。' : user === '確認依頼を出す' ? '続けて実装しますか？' : user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
+      "    const system = messages.find(m => m.role === 'system')?.content || '';",
+      "    const naturalShortReplyRule = system.includes('短い発言・相づち・自己紹介・冗談を、分析課題や設定説明の依頼だと勝手に解釈しないでください。');",
+      "    const body = user.startsWith('長文テスト') ? Array.from({ length: 260 }, (_, i) => '段落' + i + '：長い回答が途中で消えず、最後まで保存されることを確認します。').join('\\n\\n') : user === 'thinkタグ確認' ? '<think>内部タグが閉じていなくても回答本文は残ります。' : user === 'はい、野獣先輩です。' && naturalShortReplyRule ? 'そうなんですね。' : user === 'お願いします' && hasPriorAssistant ? '## 文脈継続テスト\\n\\n直前の依頼を引き継ぎました。' : user === '確認依頼を出す' ? '続けて実装しますか？' : user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
       "    return { async *[Symbol.asyncIterator]() { const size = body.length > 1000 ? 48 : body.length; for (let i = 0; i < body.length; i += size) { yield { choices: [{ delta: { content: body.slice(i, i + size) } }] }; if (body.length > 1000) await new Promise(resolve => setTimeout(resolve, 10)); } } };",
       "  }}}};",
       "}"
@@ -194,5 +196,17 @@ test('an unclosed think tag does not erase the remaining answer', async () => {
   await page.locator('#prompt').fill('thinkタグ確認');
   await page.locator('#send').click();
   await page.getByText('内部タグが閉じていなくても回答本文は残ります。').waitFor();
+  await context.close();
+});
+
+
+test('short statements are not turned into unsolicited role or intent analysis', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.locator('#prompt').fill('はい、野獣先輩です。');
+  await page.locator('#send').click();
+  await page.getByText('そうなんですね。').waitFor();
+  const answer = await page.locator('.message.assistant .message-content').innerText();
+  assert.equal(answer, 'そうなんですね。');
   await context.close();
 });
