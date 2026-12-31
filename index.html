@@ -113,6 +113,17 @@
     .message-content pre code { padding: 0; background: transparent; }
     .message-content blockquote { margin: 8px 0; padding: 3px 0 3px 12px; border-left: 3px solid #ddd; color: #666; }
     .message-content a { color: #315f9b; text-decoration: underline; text-underline-offset: 2px; }
+    .media-tools { display:flex; align-items:center; gap:8px; margin-top:8px; }
+    .attach-button { border:0; background:transparent; color:#666; border-radius:8px; padding:7px 9px; cursor:pointer; font-size:12px; }
+    .attach-button:hover { background:#f1f1f1; }
+    .attachment-list { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0 8px; }
+    .attachment-chip { display:flex; align-items:center; gap:7px; max-width:100%; padding:6px 9px; border:1px solid #e5e5e5; border-radius:10px; font-size:12px; color:#555; }
+    .attachment-chip button { border:0; background:transparent; color:#777; cursor:pointer; }
+    .message-media { display:flex; flex-wrap:wrap; gap:9px; margin-top:9px; }
+    .message-media img { display:block; max-width:min(280px,100%); max-height:240px; border-radius:10px; object-fit:contain; background:#f5f5f5; }
+    .message-media video { display:block; width:min(340px,100%); max-height:260px; border-radius:10px; background:#111; }
+    .media-file { padding:8px 10px; border:1px solid #e5e5e5; border-radius:9px; font-size:12px; color:#555; }
+    .media-note { color:#888; font-size:11px; line-height:1.5; }
     .message-actions { display: flex; gap: 6px; }
     .message-action { border: 0; border-radius: 7px; padding: 5px 8px; color: #777; background: transparent; font-size: 11px; cursor: pointer; }
     .message-action:hover { background: #f1f1f1; color: #333; }
@@ -153,8 +164,16 @@
       </section>
       <div class="composer-wrap">
         <form class="composer" id="chatForm">
+          <div class="attachment-list" id="pendingAttachments" hidden></div>
           <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
+          <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+          <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden>
           <div class="composer-actions">
+            <div class="media-tools">
+              <button class="attach-button" type="button" id="attachImage" aria-label="画像を添付">＋ 画像</button>
+              <button class="attach-button" type="button" id="attachVideo" aria-label="動画を添付">＋ 動画</button>
+              <span class="media-note">画像12MB・動画40MBまで／各4件まで</span>
+            </div>
             <span class="composer-note">初回にモデルを保存し、次回から再利用します</span>
             <button class="send" id="send" type="submit" aria-label="送信" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -178,6 +197,111 @@
     let chats = loadChats();
     let activeId = chats[0]?.id ?? null;
     let isGenerating = false;
+    let pendingFiles = [];
+    const mediaObjectUrls = new Map();
+    const MEDIA_DB_NAME = 'alter-media-v1';
+    let mediaDbPromise = null;
+
+    function openMediaDb() {
+      if (!('indexedDB' in window)) return Promise.reject(new Error('このブラウザーでは添付ファイル保存を利用できません。'));
+      if (!mediaDbPromise) mediaDbPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(MEDIA_DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('添付ファイル用ストレージを開けません。'));
+      });
+      return mediaDbPromise;
+    }
+
+    async function saveMediaBlob(file) {
+      const db = await openMediaDb();
+      const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put({ id, blob: file, name: file.name, type: file.type, size: file.size });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('添付ファイルを保存できませんでした。'));
+        tx.onabort = () => reject(tx.error || new Error('添付ファイルの保存が中断されました。'));
+      });
+      return { id, name: file.name, type: file.type, size: file.size };
+    }
+
+    async function getMediaUrl(id) {
+      if (mediaObjectUrls.has(id)) return mediaObjectUrls.get(id);
+      const db = await openMediaDb();
+      const record = await new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readonly');
+        const request = tx.objectStore('files').get(id);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+      if (!record?.blob) return null;
+      const url = URL.createObjectURL(record.blob);
+      mediaObjectUrls.set(id, url);
+      return url;
+    }
+
+    function renderPendingFiles() {
+      const list = document.getElementById('pendingAttachments');
+      list.replaceChildren();
+      list.hidden = pendingFiles.length === 0;
+      pendingFiles.forEach((file, index) => {
+        const chip = document.createElement('div');
+        chip.className = 'attachment-chip';
+        const label = document.createElement('span');
+        label.textContent = (file.type.startsWith('image/') ? '画像：' : '動画：') + file.name;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', file.name + 'を削除');
+        remove.addEventListener('click', () => {
+          pendingFiles.splice(index, 1);
+          renderPendingFiles();
+          updateSendButton();
+        });
+        chip.append(label, remove);
+        list.appendChild(chip);
+      });
+    }
+
+    function addSelectedFiles(fileList, kind) {
+      const files = [...(fileList || [])];
+      for (const file of files) {
+        const isImage = file.type.startsWith('image/');
+        const isVideo = file.type.startsWith('video/');
+        if ((kind === 'image' && !isImage) || (kind === 'video' && !isVideo)) {
+          setStatus('対応していないファイル形式です。');
+          continue;
+        }
+        const maxBytes = isImage ? 12 * 1024 * 1024 : 40 * 1024 * 1024;
+        if (file.size > maxBytes) {
+          setStatus(file.name + ' はサイズ上限を超えています。');
+          continue;
+        }
+        if (pendingFiles.length >= 4) {
+          setStatus('一度に添付できるファイルは4件までです。');
+          break;
+        }
+        if (pendingFiles.some(item => item.name === file.name && item.size === file.size)) continue;
+        pendingFiles.push(file);
+      }
+      renderPendingFiles();
+      updateSendButton();
+    }
+
+    document.getElementById('attachImage').addEventListener('click', () => document.getElementById('imageInput').click());
+    document.getElementById('attachVideo').addEventListener('click', () => document.getElementById('videoInput').click());
+    document.getElementById('imageInput').addEventListener('change', event => {
+      addSelectedFiles(event.target.files, 'image');
+      event.target.value = '';
+    });
+    document.getElementById('videoInput').addEventListener('change', event => {
+      addSelectedFiles(event.target.files, 'video');
+      event.target.value = '';
+    });
 
     function loadChats() {
       try {
@@ -679,6 +803,36 @@
         if (item.role === 'assistant') renderMarkdown(content, item.content);
         else content.textContent = item.content;
         node.appendChild(content);
+        if (item.role === 'user' && Array.isArray(item.attachments) && item.attachments.length) {
+          const media = document.createElement('div');
+          media.className = 'message-media';
+          item.attachments.forEach(attachment => {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'media-file';
+            placeholder.textContent = '読み込み中：' + attachment.name;
+            media.appendChild(placeholder);
+            getMediaUrl(attachment.id).then(url => {
+              if (!url) { placeholder.textContent = 'ファイルが見つかりません：' + attachment.name; return; }
+              if (attachment.type.startsWith('image/')) {
+                const image = document.createElement('img');
+                image.src = url;
+                image.alt = attachment.name;
+                image.loading = 'lazy';
+                placeholder.replaceWith(image);
+              } else if (attachment.type.startsWith('video/')) {
+                const video = document.createElement('video');
+                video.src = url;
+                video.controls = true;
+                video.preload = 'metadata';
+                video.setAttribute('aria-label', attachment.name);
+                placeholder.replaceWith(video);
+              } else {
+                placeholder.textContent = attachment.name;
+              }
+            }).catch(() => { placeholder.textContent = '表示できません：' + attachment.name; });
+          });
+          node.appendChild(media);
+        }
         messages.appendChild(node);
 
         if (item.role === 'assistant' && item.content) {
@@ -782,7 +936,7 @@
       }
     });
     function updateSendButton() {
-      const hasText = !!promptBox.value.trim();
+      const hasText = !!promptBox.value.trim() || pendingFiles.length > 0;
       sendButton.disabled = isGenerating || !hasText;
       sendButton.setAttribute('aria-busy', isGenerating ? 'true' : 'false');
     }
@@ -790,7 +944,7 @@
     document.getElementById('chatForm').addEventListener('submit', async event => {
       event.preventDefault();
       const value = promptBox.value.trim();
-      if (!value || isGenerating) return;
+      if ((!value && !pendingFiles.length) || isGenerating) return;
 
       isGenerating = true;
       let chat = null;
@@ -811,14 +965,23 @@
           activeId = chat.id;
         }
 
-        chat.messages.push({ role: 'user', content: value });
+        const attachments = [];
+        for (const file of pendingFiles) attachments.push(await saveMediaBlob(file));
+        const userContent = value || '添付ファイルを送信しました。';
+        chat.messages.push({
+          role: 'user',
+          content: userContent,
+          attachments
+        });
         if (chat.messages.length === 1) {
-          chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
+          chat.title = value ? (value.length > 28 ? value.slice(0, 28) + '…' : value) : attachments[0]?.name || 'メディア添付';
         }
         answer = { role: 'assistant', content: '' };
         chat.messages.push(answer);
 
         promptBox.value = '';
+        pendingFiles = [];
+        renderPendingFiles();
         promptBox.style.height = 'auto';
         updateSendButton();
         renderMessages();
@@ -863,7 +1026,12 @@
         }
 
         setStatus(searchData?.results?.length ? '検索資料を確認して回答を生成しています…' : '回答を生成しています…');
-        const modelMessages = buildConversationMessages(chat, value, searchData, searchError);
+        const attachmentSummary = attachments.length
+          ? '\n\nユーザーが添付したファイル（現在のAIモデルにはファイル本体の画像・動画認識機能がありません）：\n' +
+            attachments.map(file => '- ' + file.name + ' (' + file.type + ', ' + Math.round(file.size / 1024) + ' KB)').join('\n') +
+            '\nファイル内容を見たふりをせず、必要ならユーザーに内容の説明を求めてください。'
+          : '';
+        const modelMessages = buildConversationMessages(chat, userContent + attachmentSummary, searchData, searchError);
         const responseMessage = messages.querySelector('.message.assistant:last-child .message-content');
 
         // WebLLMは毎回messagesを受け取るため、送信のたびにresetChat()を呼ばない。
@@ -943,6 +1111,7 @@
     if (!activeId) activeId = null;
     setStatus('AIモデル未読み込み');
     updateSendButton();
+    renderPendingFiles();
     renderMessages();
   </script>
 </body>
