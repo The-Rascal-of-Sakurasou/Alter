@@ -1,0 +1,144 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let server;
+let baseUrl;
+let browser;
+
+before(async () => {
+  server = http.createServer((req, res) => {
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    const file = pathname === '/' ? path.join(root, 'index.html') : path.join(root, pathname.replace(/^\/+/, ''));
+    if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404); res.end('Not found'); return;
+    }
+    res.setHeader('Content-Type', path.extname(file) === '.html' ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8');
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = 'http://127.0.0.1:' + server.address().port;
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  if (browser) await browser.close();
+  if (server) await new Promise(resolve => server.close(resolve));
+});
+
+async function makePage() {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'gpu', {
+      configurable: true,
+      value: { requestAdapter: async () => ({}) }
+    });
+  });
+  const page = await context.newPage();
+  await page.route('https://esm.run/@mlc-ai/web-llm', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: String.raw\`
+      export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };
+      export async function hasModelInCache() { return true; }
+      export async function CreateMLCEngine() {
+        return {
+          resetChat: async () => {},
+          chat: { completions: { create: async ({ messages }) => {
+            const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';
+            const body = user.includes('search') || user.includes('検索')
+              ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)'
+              : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';
+            return { async *[Symbol.asyncIterator]() {
+              for (const part of [body.slice(0, 18), body.slice(18)]) {
+                yield { choices: [{ delta: { content: part } }] };
+              }
+            }};
+          }}}
+        };
+      }
+    \`
+  }));
+  await page.route('https://api.tavily.com/**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      results: [{
+        title: 'Mock official source',
+        url: 'https://example.com/source',
+        content: 'This is a mocked search result for automated UI testing.',
+        score: 0.99
+      }]
+    })
+  }));
+  return { context, page };
+}
+
+test('message sending, Markdown, copy, chat history, and responsive layout', async () => {
+  const { context, page } = await makePage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(baseUrl);
+  await page.getByRole('heading', { name: '何をお手伝いしましょうか？' }).waitFor();
+
+  const prompt = page.locator('#prompt');
+  const send = page.locator('#send');
+  assert.equal(await send.isDisabled(), true);
+  await prompt.fill('動作確認');
+  assert.equal(await send.isDisabled(), false);
+  await send.click();
+
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.equal(await page.locator('.message.assistant li').count(), 2);
+  const officialLink = page.getByRole('link', { name: '公式リンク' });
+  assert.equal(await officialLink.getAttribute('href'), 'https://example.com');
+  assert.equal(await officialLink.getAttribute('rel'), 'noopener noreferrer');
+
+  await page.getByRole('button', { name: '回答をコピー' }).click();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /テスト回答/);
+
+  await page.getByRole('button', { name: /新しいチャット/ }).click();
+  assert.equal(await page.locator('#messages').isHidden(), true);
+  assert.equal(await page.locator('#history button').count(), 1);
+  await page.locator('#history button').first().click();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+
+  await page.reload();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.deepEqual(pageErrors, []);
+  await context.close();
+});
+
+test('search result links render as usable HTTPS links', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.locator('#prompt').fill('最新の仕様を検索して');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: '検索テスト' }).waitFor();
+  const sourceLink = page.getByRole('link', { name: 'Mock official source' });
+  assert.equal(await sourceLink.getAttribute('href'), 'https://example.com/source');
+  assert.equal(await sourceLink.getAttribute('target'), '_blank');
+  assert.equal(await sourceLink.getAttribute('rel'), 'noopener noreferrer');
+  await context.close();
+});
+
+test('project documentation links resolve to existing files or valid HTTPS URLs', () => {
+  const docs = ['README.md', 'docs/architecture.md', 'docs/ai-development.md', 'docs/model-evaluation.md', 'docs/development-plan.md', 'docs/research-master.md'];
+  for (const doc of docs) {
+    const content = fs.readFileSync(path.join(root, doc), 'utf8');
+    for (const match of content.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = match[1].trim();
+      if (/^https:\/\//i.test(target)) {
+        assert.doesNotThrow(() => new URL(target), \`\${doc}: \${target}\`);
+      } else if (!/^(mailto:|#)/i.test(target)) {
+        const localPath = target.split('#')[0].split('?')[0];
+        assert.ok(fs.existsSync(path.resolve(root, path.dirname(doc), localPath)), \`\${doc}: missing \${target}\`);
+      }
+    }
+  }
+});
