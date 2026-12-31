@@ -129,14 +129,14 @@
         <form class="composer" id="chatForm">
           <textarea id="prompt" rows="1" placeholder="メッセージを入力" aria-label="メッセージ"></textarea>
           <div class="composer-actions">
-            <span class="composer-note">AI機能はまだ接続されていません</span>
+            <span class="composer-note">簡易応答モード</span>
             <button class="send" id="send" type="submit" aria-label="送信" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </form>
       </div>
-      <div class="footnote">Alterは開発中です。現在、AIによる回答は行いません。</div>
+      <div class="footnote">現在は簡易応答モードです。回答の内容や精度は限定されています。</div>
     </main>
   </div>
   <script>
@@ -162,6 +162,45 @@
     }
     function activeChat() { return chats.find(chat => chat.id === activeId) || null; }
     function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
+
+    function createLocalReply(input) {
+      const text = input.trim();
+      const normalized = text.toLowerCase();
+
+      if (/^(こんにちは|こんばんは|おはよう|やあ|こんちゃ|hello|hi)[！!。\s]*$/i.test(text)) {
+        return 'こんにちは。今日はどのようなことを一緒に考えましょうか？';
+      }
+      if (/(ありがとう|ありがと|助かりました|感謝)/.test(text)) {
+        return 'どういたしまして。ほかにも確認したいことがあれば、続けて入力してください。';
+      }
+      if (/(あなたは誰|何者|alterとは|alterについて)/i.test(text)) {
+        return '私はAlterです。現在は会話画面と簡易応答を実装している段階で、本格的なAIモデルにはまだ接続されていません。';
+      }
+      if (/(何ができる|何ができます|できること)/.test(text)) {
+        return '現在はメッセージの送受信と会話履歴の保存を試せます。調査、推論、ファイル解析などの本格的なAI機能は、これから実装する予定です。';
+      }
+      if (/(さようなら|またね|おやすみ)/.test(text)) {
+        return 'また必要になったときに利用してください。';
+      }
+      if (/(\d+)\s*([＋+])\s*(\d+)/.test(text)) {
+        const match = text.match(/(\d+)\s*[＋+]\s*(\d+)/);
+        if (match) return '計算結果は ' + (Number(match[1]) + Number(match[2])) + ' です。';
+      }
+      if (/(\d+)\s*([－−-])\s*(\d+)/.test(text)) {
+        const match = text.match(/(\d+)\s*[－−-]\s*(\d+)/);
+        if (match) return '計算結果は ' + (Number(match[1]) - Number(match[2])) + ' です。';
+      }
+      if (/(\d+)\s*([×*])\s*(\d+)/.test(text)) {
+        const match = text.match(/(\d+)\s*[×*]\s*(\d+)/);
+        if (match) return '計算結果は ' + (Number(match[1]) * Number(match[2])) + ' です。';
+      }
+
+      const shortText = text.length > 90 ? text.slice(0, 90) + '…' : text;
+      if (/[？?]$/.test(text) || /^(なぜ|どうして|何|いつ|どこ|誰|どのように|どうやって)/.test(text)) {
+        return '「' + shortText + '」についての質問ですね。\n\n現在の簡易応答モードでは、内容を十分に調査・推論して正確に答えることはまだできません。本格的なAIモデルと検索機能を接続する段階で、この質問に根拠を添えて回答できるようにします。';
+      }
+      return '「' + shortText + '」という内容を受け取りました。\n\n現時点では本格的なAIモデルに接続されていないため、内容を深く理解した返答はできません。会話画面の動作確認用として、メッセージを受け取りました。';
+    }
 
     function renderMessages() {
       messages.replaceChildren();
@@ -236,12 +275,14 @@
       }
       chat.messages.push({ role: 'user', content: value });
       if (chat.messages.length === 1) chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
+      const reply = createLocalReply(value);
+      chat.messages.push({ role: 'assistant', content: reply });
       saveChats();
       renderMessages();
       promptBox.value = '';
       promptBox.style.height = 'auto';
       sendButton.disabled = true;
-      setStatus('AI機能はまだ接続されていません');
+      setStatus('簡易応答モード');
     });
 
     if (!activeId) activeId = null;
