@@ -224,7 +224,7 @@
     // 独立した質問・話題転換では過去の会話をモデル入力から除外する。
     function isClearFollowUp(text) {
       const value = text.trim();
-      return /^(それ|これ|その|この|あれ|前の|先ほどの|さっきの|続き|続けて|続けてください|もう少し|さらに|具体的に|詳しく|なぜ|どうして|それで|では|じゃあ|それなら|上記|先ほど|今の|この件|その件)/.test(value) ||
+      return /^(それ|これ|その|この|あれ|前の|先ほどの|さっきの|続き|続けて|続けてください|もう少し|さらに|具体的に|詳しく|それで|それなら|上記|今の|この件|その件)/.test(value) ||
         /(それについて|これについて|先ほどの(話|回答|説明|内容)|前の(話|回答|説明|内容)|続き(を|から)|同じ(件|話|内容)|もう一度説明|その理由|この理由)/.test(value);
     }
 
@@ -324,7 +324,8 @@
           '不要な前置きや長い繰り返しを避け、指定された回答言語で自然かつ明瞭に直接回答してください。'
         ].join('\n')
       };
-      const priorMessages = getPriorMessages(chat, currentText);\n      const messagesForModel = [systemMessage, ...priorMessages];
+      const priorMessages = getPriorMessages(chat, currentText);
+      const messagesForModel = [systemMessage, ...priorMessages];
       if (searchData?.results?.length) {
         const evidence = searchData.results.map((item, index) =>
           '[' + (index + 1) + '] ' + item.title + '\nURL: ' + item.url + '\n' + item.content
@@ -341,6 +342,38 @@
       }
       messagesForModel.push({ role: 'user', content: currentText });
       return messagesForModel;
+    }
+
+    // 生成AIが同じ文や段落を連続して出力した場合に、表示・保存前に重複を整理する。
+    // 意味の異なる文や、離れた位置にある同じ表現は削除しない。
+    function removeConsecutiveRepetition(text) {
+      const paragraphs = String(text || '').split(/(\\n{2,})/);
+      const cleaned = [];
+      let previousParagraph = '';
+      for (const part of paragraphs) {
+        if (/^\\n{2,}$/.test(part)) {
+          if (cleaned.length && cleaned[cleaned.length - 1] !== part) cleaned.push(part);
+          continue;
+        }
+        const paragraph = part.trim();
+        if (!paragraph) continue;
+        if (paragraph === previousParagraph) continue;
+        const sentences = paragraph.split(/(?<=[。！？.!?])\\s*/);
+        const uniqueSentences = [];
+        let previousSentence = '';
+        for (const sentence of sentences) {
+          const normalized = sentence.trim();
+          if (!normalized || normalized === previousSentence) continue;
+          uniqueSentences.push(normalized);
+          previousSentence = normalized;
+        }
+        const result = uniqueSentences.join(' ');
+        if (result) {
+          cleaned.push(result);
+          previousParagraph = paragraph;
+        }
+      }
+      return cleaned.join('').trim();
     }
 
     function renderMessages() {
@@ -510,7 +543,8 @@
           }
         }
 
-        if (!answer.content.trim()) {
+        answer.content = removeConsecutiveRepetition(answer.content);
+\n        if (!answer.content.trim()) {
           answer.content = 'AIモデルから回答を取得できませんでした。もう一度お試しください。';
         }
         answer.sources = searchData?.sources || [];
