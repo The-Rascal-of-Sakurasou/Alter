@@ -179,11 +179,16 @@
     let aiEnginePromise = null;
 
     async function getAIEngine() {
-      if (!('gpu' in navigator)) {
-        throw new Error('このブラウザーまたは端末はWebGPUに対応していません。WebGPU対応環境が必要です。');
+      if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') {
+        throw new Error('このブラウザーではWebGPUを利用できません。WebGPU対応ブラウザーが必要です。');
       }
       if (!aiEnginePromise) {
         aiEnginePromise = (async () => {
+          setStatus('WebGPUの利用可否を確認しています…');
+          const adapter = await navigator.gpu.requestAdapter();
+          if (!adapter) {
+            throw new Error('WebGPUアダプターを取得できません。ブラウザー設定またはGPUドライバーが対応しているか確認してください。');
+          }
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
           // モデル本体はCache APIに保存し、次回以降の再ダウンロードを避ける。
