@@ -396,18 +396,23 @@
             throw new Error('安全な接続（HTTPS）ではないためWebGPUを利用できません。HTTPSで開き直してください。');
           }
           let adapter = null;
-          const adapterErrors = [];
-          // GPU初期化直後の一時的な取得失敗を考慮し、設定を変えて短時間だけ再試行する。
-          const adapterPreferences = [undefined, { powerPreference: 'low-power' }, { powerPreference: 'high-performance' }];
+          const adapterAttempts = [];
+          // 取得APIの例外だけでなく、仕様上のnull返却も記録する。
+          const adapterPreferences = [
+            { label: 'default', options: undefined },
+            { label: 'low-power', options: { powerPreference: 'low-power' } },
+            { label: 'high-performance', options: { powerPreference: 'high-performance' } }
+          ];
           for (let attempt = 0; attempt < 2 && !adapter; attempt++) {
-            for (const options of adapterPreferences) {
+            for (const item of adapterPreferences) {
               try {
-                adapter = options
-                  ? await navigator.gpu.requestAdapter(options)
+                adapter = item.options
+                  ? await navigator.gpu.requestAdapter(item.options)
                   : await navigator.gpu.requestAdapter();
+                adapterAttempts.push({ preference: item.label, result: adapter ? 'adapter' : 'null' });
                 if (adapter) break;
               } catch (error) {
-                adapterErrors.push(error?.message || String(error));
+                adapterAttempts.push({ preference: item.label, result: 'exception', message: error?.message || String(error) });
               }
             }
             if (!adapter && attempt === 0) {
@@ -416,8 +421,22 @@
             }
           }
           if (!adapter) {
-            const detail = adapterErrors.length ? '（' + adapterErrors.join(' / ') + '）' : '';
-            throw new Error('WebGPUアダプターを取得できませんでした。現在のブラウザーまたは端末でWebGPUが無効、未対応、またはGPUが利用できない状態です。ブラウザーを最新版にし、端末の省電力設定やGPUドライバーを確認してください。' + detail);
+            const diagnostic = {
+              secureContext: globalThis.isSecureContext,
+              gpuApi: typeof navigator.gpu,
+              requestAdapter: typeof navigator.gpu?.requestAdapter,
+              visibility: document.visibilityState,
+              userAgent: navigator.userAgent,
+              platform: navigator.platform || null,
+              hardwareConcurrency: navigator.hardwareConcurrency || null,
+              deviceMemoryGB: navigator.deviceMemory || null,
+              attempts: adapterAttempts
+            };
+            throw new Error(
+              'WebGPUアダプターを取得できませんでした。診断情報：\\n' +
+              JSON.stringify(diagnostic, null, 2) +
+              '\\nこの情報で「API非対応」「GPUによる拒否」「一時的な取得失敗」を切り分けられます。'
+            );
           }
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
