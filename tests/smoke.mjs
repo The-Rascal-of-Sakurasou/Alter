@@ -50,7 +50,8 @@ async function makePage() {
       "export async function CreateMLCEngine() {",
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
-      "    const body = user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
+      "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
+      "    const body = user === 'お願いします' && hasPriorAssistant ? '## 文脈継続テスト\\n\\n直前の依頼を引き継ぎました。' : user === '確認依頼を出す' ? '続けて実装しますか？' : user.includes('search') || user.includes('検索') ? '## 検索テスト\\n\\n確認しました。[1]\\n\\n[参照ページ](https://example.com/source)' : '## テスト回答\\n\\n- 項目A\\n- 項目B\\n\\n[公式リンク](https://example.com)';",
       "    return { async *[Symbol.asyncIterator]() { for (const part of [body.slice(0, 18), body.slice(18)]) yield { choices: [{ delta: { content: part } }] }; } };",
       "  }}}};",
       "}"
@@ -126,6 +127,20 @@ test('message sending, Markdown, copy, chat history, and responsive layout', asy
   await context.close();
 });
 
+
+test('short confirmation continues context only after an assistant question', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  const prompt = page.locator('#prompt');
+  await prompt.fill('確認依頼を出す');
+  await page.locator('#send').click();
+  await page.getByText('続けて実装しますか？').waitFor();
+
+  await prompt.fill('お願いします');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: '文脈継続テスト' }).waitFor();
+  await context.close();
+});
 test('search result links render as usable HTTPS links', async () => {
   const { context, page } = await makePage();
   await page.goto(baseUrl);
