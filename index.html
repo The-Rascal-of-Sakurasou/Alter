@@ -401,7 +401,7 @@
     function getWordGameReply(text, chat) {
       const value = String(text || '').trim();
       const history = (chat?.messages || []).filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
-      const lastAssistant = history.length >= 2 ? history[history.length - 2]?.content || '' : '';
+      const lastAssistant = history.length >= 3 ? history[history.length - 3]?.content || '' : '';
       const active = /しりとり|次は「|次は「|「.+」から始まる言葉/u.test(lastAssistant) || /^(しりとりしよう|しりとりしよ|しりとりやろう|しりとり)/u.test(value);
       if (!active) return null;
       if (/^(やめ|終了|おわり|終わり|ストップ)/u.test(value)) return 'しりとりを終了します。';
