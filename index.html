@@ -404,7 +404,7 @@
     document.getElementById('closeSidebar').addEventListener('click', () => sidebar.classList.remove('open'));
 
     promptBox.addEventListener('input', () => {
-      sendButton.disabled = isGenerating;
+      updateSendButton();
       promptBox.style.height = 'auto';
       promptBox.style.height = Math.min(promptBox.scrollHeight, 180) + 'px';
     });
@@ -414,38 +414,54 @@
         document.getElementById('chatForm').requestSubmit();
       }
     });
+    function updateSendButton() {
+      const hasText = !!promptBox.value.trim();
+      sendButton.disabled = isGenerating || !hasText;
+      sendButton.setAttribute('aria-busy', isGenerating ? 'true' : 'false');
+    }
+
     document.getElementById('chatForm').addEventListener('submit', async event => {
       event.preventDefault();
       const value = promptBox.value.trim();
       if (!value || isGenerating) return;
+
       isGenerating = true;
-
-      let chat = activeChat();
-      if (!chat) {
-        chat = { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), title: '新しいチャット', messages: [] };
-        chats.unshift(chat);
-        activeId = chat.id;
-      }
-
-      chat.messages.push({ role: 'user', content: value });
-      if (chat.messages.length === 1) chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
-      const answer = { role: 'assistant', content: '' };
-      chat.messages.push(answer);
-
-      promptBox.value = '';
-      promptBox.style.height = 'auto';
-      sendButton.disabled = true;
+      let chat = null;
+      let answer = null;
+      updateSendButton();
       sendButton.textContent = '…';
-      renderMessages();
-      saveChats();
+      setStatus('メッセージを処理しています…');
 
       try {
+        chat = activeChat();
+        if (!chat) {
+          chat = {
+            id: (globalThis.crypto?.randomUUID?.() || String(Date.now()) + '-' + Math.random().toString(36).slice(2)),
+            title: '新しいチャット',
+            messages: []
+          };
+          chats.unshift(chat);
+          activeId = chat.id;
+        }
+
+        chat.messages.push({ role: 'user', content: value });
+        if (chat.messages.length === 1) {
+          chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
+        }
+        answer = { role: 'assistant', content: '' };
+        chat.messages.push(answer);
+
+        promptBox.value = '';
+        promptBox.style.height = 'auto';
+        updateSendButton();
+        renderMessages();
+        saveChats();
+
         const searchQuery = getSearchQuery(value);
         let searchData = null;
         let searchError = '';
         setStatus(searchQuery ? 'AI準備・Web検索中…' : 'AIモデルを準備しています…');
 
-        // モデル初期化とWeb検索を並行し、待ち時間を重ねる。
         const enginePromise = getAIEngine();
         const searchPromise = searchQuery
           ? searchWeb(searchQuery).catch(error => {
@@ -455,6 +471,7 @@
           : Promise.resolve(null);
         const [engine, foundData] = await Promise.all([enginePromise, searchPromise]);
         searchData = foundData;
+
         if (searchQuery && !searchData?.results?.length && !searchError) {
           searchError = '検索結果が見つかりませんでした。';
         }
@@ -469,12 +486,14 @@
           extra_body: { enable_thinking: false }
         });
 
-        const responseNode = messages.lastElementChild;
         for await (const chunk of stream) {
           const piece = chunk.choices?.[0]?.delta?.content || '';
           if (piece) {
             answer.content += piece;
-            if (responseNode) responseNode.textContent = answer.content;
+            if (activeId === chat.id) {
+              const responseNode = messages.querySelector('.message.assistant:last-of-type');
+              if (responseNode) responseNode.textContent = answer.content;
+            }
           }
         }
 
@@ -483,24 +502,27 @@
         }
         answer.sources = searchData?.sources || [];
         if (searchError) answer.searchWarning = searchError;
-        renderMessages();
+        if (activeId === chat.id) renderMessages();
         setStatus(searchData?.results?.length ? 'AI回答・Web検索済み' : searchError ? 'Web検索に失敗・AI回答' : 'AIモデル：' + MODEL_ID);
       } catch (error) {
-        answer.content = 'AIを起動できませんでした。\n' +
-          (error?.message || String(error)) +
-          '\n\nこの回答は生成されていません。ブラウザーのWebGPU対応状況、通信環境、端末の空きメモリーを確認してください。';
-        renderMessages();
-        setStatus('AIを起動できませんでした');
+        const detail = error?.message || String(error);
+        if (answer) {
+          answer.content = '回答を生成できませんでした。\n' + detail +
+            '\n\n入力内容は履歴に残っています。原因を確認してから、もう一度送信してください。';
+          if (chat && activeId === chat.id) renderMessages();
+        }
+        setStatus('送信またはAI生成でエラーが発生しました：' + detail.slice(0, 100));
       } finally {
         saveChats();
-        sendButton.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         isGenerating = false;
-        sendButton.disabled = false;
+        sendButton.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        updateSendButton();
       }
     });
 
     if (!activeId) activeId = null;
     setStatus('AIモデル未読み込み');
+    updateSendButton();
     renderMessages();
   </script>
 </body>
