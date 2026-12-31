@@ -48,6 +48,7 @@ async function makePage() {
       "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-2B-q4f16_1-MLC' }, { model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
       "export async function hasModelInCache() { return true; }",
       "export async function CreateMLCEngine(modelId) {",
+      "  globalThis.__alterEngineCreates = (globalThis.__alterEngineCreates || 0) + 1;",
       "  if (modelId === 'Qwen3.5-0.8B-q4f16_1-MLC' && localStorage.getItem('alter-test-fail-0.8b') === '1') throw new Error('mock 0.8B initialization failure');",
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
       "    if (modelId === 'Qwen3.5-0.8B-q4f16_1-MLC' && localStorage.getItem('alter-test-device-lost') === '1') { localStorage.removeItem('alter-test-device-lost'); throw new Error('The current Object has already been disposed'); }",
@@ -285,6 +286,7 @@ test('keeps the model loaded across sends and rebuilds the lightweight engine af
   await page.locator('#prompt').fill('GPU復旧テスト');
   await page.locator('#send').click();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.equal(await page.evaluate(() => globalThis.__alterEngineCreates), 2, 'engine should be recreated after disposed-object failure');
   assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
   await page.locator('#prompt').fill('2回目の送信');
   await page.locator('#send').click();
