@@ -154,6 +154,7 @@
     const MAX_MESSAGES_PER_CHAT = 40;
     let chats = loadChats();
     let activeId = chats[0]?.id ?? null;
+    let isGenerating = false;
 
     function loadChats() {
       try {
@@ -380,7 +381,7 @@
     document.getElementById('closeSidebar').addEventListener('click', () => sidebar.classList.remove('open'));
 
     promptBox.addEventListener('input', () => {
-      sendButton.disabled = !promptBox.value.trim();
+      sendButton.disabled = isGenerating || !promptBox.value.trim();
       promptBox.style.height = 'auto';
       promptBox.style.height = Math.min(promptBox.scrollHeight, 180) + 'px';
     });
@@ -393,7 +394,8 @@
     document.getElementById('chatForm').addEventListener('submit', async event => {
       event.preventDefault();
       const value = promptBox.value.trim();
-      if (!value || sendButton.disabled) return;
+      if (!value || isGenerating || sendButton.disabled) return;
+      isGenerating = true;
 
       let chat = activeChat();
       if (!chat) {
@@ -469,6 +471,7 @@
       } finally {
         saveChats();
         sendButton.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        isGenerating = false;
         sendButton.disabled = !promptBox.value.trim();
       }
     });
