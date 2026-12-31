@@ -145,6 +145,36 @@ test('short confirmation continues context only after an assistant question', as
   await page.getByRole('heading', { name: '文脈継続テスト' }).waitFor();
   await context.close();
 });
+test('image and video attachments are stored, shown in chat, and restored after reload', async () => {
+  const { context, page } = await makePage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(baseUrl);
+
+  await page.locator('#imageInput').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/bXcAAAAASUVORK5CYII=', 'base64')
+  });
+  await page.locator('#videoInput').setInputFiles({
+    name: 'sample.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109])
+  });
+  assert.equal(await page.locator('#pendingAttachments .attachment-chip').count(), 2);
+  await page.locator('#prompt').fill('添付ファイルのテスト');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  await page.locator('.message.user img[alt="sample.png"]').waitFor();
+  await page.locator('.message.user video[aria-label="sample.mp4"]').waitFor();
+  assert.equal(await page.locator('.message.user').count(), 1);
+  await page.reload();
+  await page.locator('.message.user img[alt="sample.png"]').waitFor();
+  await page.locator('.message.user video[aria-label="sample.mp4"]').waitFor();
+  assert.deepEqual(pageErrors, []);
+  await context.close();
+});
+
 test('search result links render as usable HTTPS links', async () => {
   const { context, page } = await makePage();
   await page.goto(baseUrl);
