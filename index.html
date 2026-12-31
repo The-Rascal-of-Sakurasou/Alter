@@ -186,7 +186,7 @@
       } else if (/\x60{3}|^\s{4}\S/m.test(value) || /\b(function|const|let|class|import|SELECT|FROM|def|print)\b/.test(value)) {
         format = 'プログラムコードの可能性';
         intent = 'コードの種類・用途を確認する';
-      } else if (/^[\d\s()+\-*/^.=<>%π√]+$/.test(value) && /\d/.test(value)) {
+      } else if (/^[\d\s()+\-*\/^.=<>%π√]+$/.test(value) && /\d/.test(value)) {
         format = '数式・数値表現';
         intent = '式や数値の意味を確認する';
       } else if (value.length >= 120 || (value.split(/\n/).length >= 3 && value.length >= 70)) {
