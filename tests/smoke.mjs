@@ -50,6 +50,7 @@ async function makePage() {
       "export async function CreateMLCEngine(modelId) {",
       "  if (modelId === 'Qwen3.5-2B-q4f16_1-MLC' && localStorage.getItem('alter-test-fail-2b') === '1') throw new Error('mock 2B initialization failure');",
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
+      "    if (modelId === 'Qwen3.5-2B-q4f16_1-MLC' && localStorage.getItem('alter-test-device-lost') === '1') { localStorage.removeItem('alter-test-device-lost'); throw new Error('mock WebGPU device lost'); }",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
       "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
       "    const system = messages.find(m => m.role === 'system')?.content || '';",
@@ -217,6 +218,21 @@ test('2B is preferred and falls back to 0.8B when initialization fails', async (
   await page.goto(baseUrl);
   await page.evaluate(() => localStorage.setItem('alter-test-fail-2b', '1'));
   await page.locator('#prompt').fill('フォールバック確認');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
+  await context.close();
+});
+
+test('keeps the model loaded across sends and retries on the lightweight model after a 2B inference failure', async () => {
+  const { context, page } = await makePage();
+  await page.goto(baseUrl);
+  await page.evaluate(() => localStorage.setItem('alter-test-device-lost', '1'));
+  await page.locator('#prompt').fill('GPU復旧テスト');
+  await page.locator('#send').click();
+  await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
+  assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
+  await page.locator('#prompt').fill('2回目の送信');
   await page.locator('#send').click();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
   assert.match(await page.locator('.composer-note').innerText(), /Qwen3\.5-0\.8B-q4f16_1-MLC/);
