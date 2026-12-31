@@ -258,8 +258,20 @@
         /(それについて|これについて|先ほどの(話|回答|説明|内容)|前の(話|回答|説明|内容)|続き(を|から)|同じ(件|話|内容)|もう一度説明|その理由|この理由)/.test(value);
     }
 
+    function isContextualConfirmation(text, chat) {
+      const value = text.trim();
+      if (!/^(お願いします|お願い|はい|はい、お願いします|進めてください|実行してください|やってください|それでお願いします|その方向でお願いします)[。！!]?$/u.test(value)) return false;
+      const prior = chat?.messages || [];
+      // 現在のユーザー入力と空の回答枠を除いた、直前のAI回答を確認する。
+      const previousAssistant = prior.length >= 3 ? prior[prior.length - 3] : null;
+      if (previousAssistant?.role !== 'assistant' || typeof previousAssistant.content !== 'string') return false;
+      const answer = previousAssistant.content.trim();
+      return /[？?]\s*$/.test(answer) ||
+        /(できます|手伝えます|対応します|進めます|実装します|作成します|調べます|確認します).{0,35}(か|よろしいでしょうか|しますか)[。？?]?$/u.test(answer);
+    }
+
     function getPriorMessages(chat, currentText) {
-      if (!isClearFollowUp(currentText)) return [];
+      if (!isClearFollowUp(currentText) && !isContextualConfirmation(currentText, chat)) return [];
       return (chat?.messages || [])
         .slice(0, -2)
         .filter(item => (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim())
