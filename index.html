@@ -77,6 +77,11 @@
     }
     .send:disabled { background: #d7d7d7; cursor: default; }
     .footnote { padding: 0 12px 12px; text-align: center; color: #999; font-size: 11px; }
+
+    .history-item[aria-current="true"] { color: #222; font-weight: 550; }
+    .message { animation: appear .16s ease-out; }
+    @keyframes appear { from { opacity: .45; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+    button:focus-visible, textarea:focus-visible { outline: 2px solid #777; outline-offset: 2px; }
     .mobile-brand { display: none; }
     @media (max-width: 700px) {
       .sidebar { position: fixed; z-index: 5; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform .2s ease; box-shadow: 8px 0 24px rgba(0,0,0,.08); }
@@ -141,30 +146,49 @@
     const welcome = document.getElementById('welcome');
     const history = document.getElementById('history');
     const sidebar = document.getElementById('sidebar');
-    let chats = [];
-    let activeChat = [];
+    const STORAGE_KEY = 'alter-chat-history-v1';
+    let chats = loadChats();
+    let activeId = chats[0]?.id ?? null;
+
+    function loadChats() {
+      try {
+        const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        return Array.isArray(value) ? value.filter(chat => chat && typeof chat.id === 'string' && Array.isArray(chat.messages)) : [];
+      } catch { return []; }
+    }
+    function saveChats() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(chats)); }
+      catch { setStatus('このブラウザーでは履歴を保存できません'); }
+    }
+    function activeChat() { return chats.find(chat => chat.id === activeId) || null; }
+    function setStatus(text) { document.querySelector('.composer-note').textContent = text; }
 
     function renderMessages() {
       messages.replaceChildren();
-      activeChat.forEach((item) => {
+      const chat = activeChat();
+      (chat?.messages || []).forEach(item => {
         const node = document.createElement('div');
-        node.className = 'message user';
-        node.textContent = item;
+        node.className = 'message ' + (item.role === 'user' ? 'user' : 'assistant');
+        node.textContent = item.content;
         messages.appendChild(node);
       });
-      const hasMessages = activeChat.length > 0;
+      const hasMessages = !!chat?.messages?.length;
       welcome.hidden = hasMessages;
       messages.hidden = !hasMessages;
+      renderHistory();
     }
 
     function renderHistory() {
       history.replaceChildren();
-      chats.forEach((chat, index) => {
+      chats.forEach(chat => {
         const button = document.createElement('button');
         button.className = 'history-item';
-        button.textContent = chat[0] || '新しいチャット';
+        button.textContent = chat.title || '新しいチャット';
+        button.title = chat.title || '新しいチャット';
+        button.setAttribute('aria-current', chat.id === activeId ? 'true' : 'false');
+        if (chat.id === activeId) button.style.background = '#eaeaea';
         button.addEventListener('click', () => {
-          activeChat = [...chat];
+          activeId = chat.id;
           renderMessages();
           sidebar.classList.remove('open');
         });
@@ -172,42 +196,55 @@
       });
     }
 
-    function newChat() {
-      if (activeChat.length) chats.unshift([...activeChat]);
-      activeChat = [];
+    function createChat() {
+      const chat = { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), title: '新しいチャット', messages: [] };
+      chats.unshift(chat);
+      activeId = chat.id;
+      saveChats();
       renderMessages();
-      renderHistory();
       promptBox.value = '';
+      promptBox.style.height = 'auto';
       sendButton.disabled = true;
       sidebar.classList.remove('open');
       promptBox.focus();
     }
 
-    document.getElementById('newChat').addEventListener('click', newChat);
+    document.getElementById('newChat').addEventListener('click', createChat);
     document.getElementById('openSidebar').addEventListener('click', () => sidebar.classList.add('open'));
     document.getElementById('closeSidebar').addEventListener('click', () => sidebar.classList.remove('open'));
+
     promptBox.addEventListener('input', () => {
       sendButton.disabled = !promptBox.value.trim();
       promptBox.style.height = 'auto';
       promptBox.style.height = Math.min(promptBox.scrollHeight, 180) + 'px';
     });
-    promptBox.addEventListener('keydown', (event) => {
+    promptBox.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         document.getElementById('chatForm').requestSubmit();
       }
     });
-    document.getElementById('chatForm').addEventListener('submit', (event) => {
+    document.getElementById('chatForm').addEventListener('submit', event => {
       event.preventDefault();
       const value = promptBox.value.trim();
       if (!value) return;
-      activeChat.push(value);
+      let chat = activeChat();
+      if (!chat) {
+        chat = { id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), title: '新しいチャット', messages: [] };
+        chats.unshift(chat);
+        activeId = chat.id;
+      }
+      chat.messages.push({ role: 'user', content: value });
+      if (chat.messages.length === 1) chat.title = value.length > 28 ? value.slice(0, 28) + '…' : value;
+      saveChats();
       renderMessages();
       promptBox.value = '';
       promptBox.style.height = 'auto';
       sendButton.disabled = true;
-      renderHistory();
+      setStatus('AI機能はまだ接続されていません');
     });
+
+    if (!activeId) activeId = null;
     renderMessages();
   </script>
 </body>
