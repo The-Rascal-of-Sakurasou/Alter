@@ -358,7 +358,7 @@
         const paragraph = part.trim();
         if (!paragraph) continue;
         if (paragraph === previousParagraph) continue;
-        const sentences = paragraph.split(/(?<=[。！？.!?])\\s*/);
+        const sentences = paragraph.split(/(?<=[。！？.!?])\s*/);
         const uniqueSentences = [];
         let previousSentence = '';
         for (const sentence of sentences) {
