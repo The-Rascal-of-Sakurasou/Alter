@@ -48,9 +48,9 @@ async function makePage() {
       "export const prebuiltAppConfig = { model_list: [{ model_id: 'Qwen3.5-2B-q4f16_1-MLC' }, { model_id: 'Qwen3.5-0.8B-q4f16_1-MLC' }] };",
       "export async function hasModelInCache() { return true; }",
       "export async function CreateMLCEngine(modelId) {",
-      "  if (modelId === 'Qwen3.5-2B-q4f16_1-MLC' && localStorage.getItem('alter-test-fail-2b') === '1') throw new Error('mock 2B initialization failure');",
+      "  if (modelId === 'Qwen3.5-0.8B-q4f16_1-MLC' && localStorage.getItem('alter-test-fail-0.8b') === '1') throw new Error('mock 0.8B initialization failure');",
       "  return { resetChat: async () => {}, chat: { completions: { create: async ({ messages }) => {",
-      "    if (modelId === 'Qwen3.5-2B-q4f16_1-MLC' && localStorage.getItem('alter-test-device-lost') === '1') { localStorage.removeItem('alter-test-device-lost'); throw new Error('mock WebGPU device lost'); }",
+      "    if (modelId === 'Qwen3.5-0.8B-q4f16_1-MLC' && localStorage.getItem('alter-test-device-lost') === '1') { localStorage.removeItem('alter-test-device-lost'); throw new Error('The current Object has already been disposed'); }",
       "    const user = [...messages].reverse().find(m => m.role === 'user')?.content || '';",
       "    const hasPriorAssistant = messages.some(m => m.role === 'assistant' && m.content.includes('続けて実装しますか？'));",
       "    const system = messages.find(m => m.role === 'system')?.content || '';",
@@ -267,10 +267,10 @@ test('short statements are not turned into unsolicited role or intent analysis',
   await context.close();
 });
 
-test('2B is preferred and falls back to 0.8B when initialization fails', async () => {
+test('0.8B is preferred and falls back to 2B when initialization fails', async () => {
   const { context, page } = await makePage();
   await page.goto(baseUrl);
-  await page.evaluate(() => localStorage.setItem('alter-test-fail-2b', '1'));
+  await page.evaluate(() => localStorage.setItem('alter-test-fail-0.8b', '1'));
   await page.locator('#prompt').fill('フォールバック確認');
   await page.locator('#send').click();
   await page.getByRole('heading', { name: 'テスト回答' }).waitFor();
@@ -278,7 +278,7 @@ test('2B is preferred and falls back to 0.8B when initialization fails', async (
   await context.close();
 });
 
-test('keeps the model loaded across sends and retries on the lightweight model after a 2B inference failure', async () => {
+test('keeps the model loaded across sends and rebuilds the lightweight engine after a disposed-object error', async () => {
   const { context, page } = await makePage();
   await page.goto(baseUrl);
   await page.evaluate(() => localStorage.setItem('alter-test-device-lost', '1'));
