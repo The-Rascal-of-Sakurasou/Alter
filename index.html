@@ -214,6 +214,13 @@
           }
           setStatus('AIエンジンを準備しています…');
           const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+          // WebLLMの現在の組み込み一覧に存在するモデルだけを起動する。
+          // 未対応IDを曖昧な初期化エラーとして扱わず、原因を明示する。
+          const availableModels = webllm.prebuiltAppConfig?.model_list || [];
+          const modelIsAvailable = availableModels.some(item => item.model_id === MODEL_ID);
+          if (!modelIsAvailable) {
+            throw new Error('現在読み込んだWebLLMでは指定モデルを確認できません。モデルIDとWebLLMの対応状況を確認してください。');
+          }
           // モデル本体はCache APIに保存し、次回以降の再ダウンロードを避ける。
           const appConfig = {
             ...webllm.prebuiltAppConfig,
